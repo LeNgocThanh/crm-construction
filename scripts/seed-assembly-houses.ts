@@ -55,6 +55,7 @@ function roomDims(args: {
   hasDoor?: boolean
 }) {
   return {
+    coord_system: 'plan',
     x_m: args.x,
     y_m: args.y,
     length_m: args.length,
@@ -91,6 +92,7 @@ function wallDims(args: {
 }) {
   const width = args.width ?? 0.2
   return {
+    coord_system: 'plan',
     x_m: args.x,
     y_m: args.y,
     length_m: args.length,
@@ -118,6 +120,7 @@ function foundationDims(args: {
   foundationType: string
 }) {
   return {
+    coord_system: 'plan',
     x_m: args.x,
     y_m: args.y,
     length_m: args.length,
@@ -138,6 +141,7 @@ function stairDims(args: {
   stairPreset: string
 }) {
   return {
+    coord_system: 'plan',
     x_m: args.x,
     y_m: args.y,
     length_m: args.length,
@@ -167,6 +171,7 @@ function roofDims(args: {
   facadeRole?: string
 }) {
   return {
+    coord_system: 'plan',
     x_m: args.x,
     y_m: args.y,
     length_m: args.length,
@@ -188,6 +193,7 @@ function tumDims(args: {
   facadeRole?: string
 }) {
   return {
+    coord_system: 'plan',
     x_m: args.x,
     y_m: args.y,
     length_m: args.length,
@@ -248,7 +254,7 @@ const seeds: AssemblySeed[] = [
         level_index: 0,
         block_name: 'Mong coc 5x16',
         sort_order: 1,
-        dimensions_json: foundationDims({ x: 0, y: 0, length: 16, width: 5, height: 1.2, foundationType: 'mong_coc' }),
+        dimensions_json: foundationDims({ x: 0, y: 0, length: 5, width: 16, height: 1.2, foundationType: 'mong_coc' }),
       },
       {
         component_type: 'wall',
@@ -426,7 +432,7 @@ const seeds: AssemblySeed[] = [
         level_index: 2,
         block_name: 'Mai thai chinh',
         sort_order: 31,
-        dimensions_json: roofDims({ x: -0.2, y: -0.2, length: 16.4, width: 5.4, height: 1.6, roofPreset: 'thai_basic', facadeRole: 'main_front' }),
+        dimensions_json: roofDims({ x: -0.2, y: -0.2, length: 5.4, width: 16.4, height: 1.6, roofPreset: 'thai_basic', facadeRole: 'main_front' }),
       },
     ],
   },
@@ -444,7 +450,7 @@ const seeds: AssemblySeed[] = [
         level_index: 0,
         block_name: 'Mong cap 4',
         sort_order: 1,
-        dimensions_json: foundationDims({ x: 0, y: 0, length: 14, width: 8, height: 1, foundationType: 'mong_coc' }),
+        dimensions_json: foundationDims({ x: 0, y: 0, length: 8, width: 14, height: 1, foundationType: 'mong_coc' }),
       },
       {
         component_type: 'wall',
@@ -580,7 +586,7 @@ const seeds: AssemblySeed[] = [
         level_index: 0,
         block_name: 'Mai thai cap 4',
         sort_order: 20,
-        dimensions_json: roofDims({ x: -0.3, y: -0.3, length: 14.6, width: 8.6, height: 1.8, roofPreset: 'thai_basic', facadeRole: 'main_front' }),
+        dimensions_json: roofDims({ x: -0.3, y: -0.3, length: 8.6, width: 14.6, height: 1.8, roofPreset: 'thai_basic', facadeRole: 'main_front' }),
       },
     ],
   },
@@ -598,7 +604,7 @@ const seeds: AssemblySeed[] = [
         level_index: 0,
         block_name: 'Mong biet thu mini',
         sort_order: 1,
-        dimensions_json: foundationDims({ x: 0, y: 0, length: 12, width: 10, height: 1.2, foundationType: 'mong_coc' }),
+        dimensions_json: foundationDims({ x: 0, y: 0, length: 10, width: 12, height: 1.2, foundationType: 'mong_coc' }),
       },
       {
         component_type: 'wall',
@@ -788,7 +794,7 @@ const seeds: AssemblySeed[] = [
         level_index: 2,
         block_name: 'Mai thai biet thu',
         sort_order: 31,
-        dimensions_json: roofDims({ x: -0.4, y: -0.4, length: 12.8, width: 10.8, height: 2, roofPreset: 'thai_basic', facadeRole: 'main_front' }),
+        dimensions_json: roofDims({ x: -0.4, y: -0.4, length: 10.8, width: 12.8, height: 2, roofPreset: 'thai_basic', facadeRole: 'main_front' }),
       },
     ],
   },
@@ -806,7 +812,7 @@ const seeds: AssemblySeed[] = [
         level_index: 0,
         block_name: 'Mong nha 2 mat tien',
         sort_order: 1,
-        dimensions_json: foundationDims({ x: 0, y: 0, length: 14, width: 6, height: 1.2, foundationType: 'mong_coc' }),
+        dimensions_json: foundationDims({ x: 0, y: 0, length: 6, width: 14, height: 1.2, foundationType: 'mong_coc' }),
       },
       {
         component_type: 'wall',
@@ -954,7 +960,7 @@ const seeds: AssemblySeed[] = [
         level_index: 1,
         block_name: 'Mai lech thong thoang',
         sort_order: 30,
-        dimensions_json: roofDims({ x: -0.2, y: -0.2, length: 14.4, width: 6.4, height: 1.7, roofPreset: 'lean_to', facadeRole: 'main_front' }),
+        dimensions_json: roofDims({ x: -0.2, y: -0.2, length: 6.4, width: 14.4, height: 1.7, roofPreset: 'lean_to', facadeRole: 'main_front' }),
       },
     ],
   },
@@ -972,7 +978,7 @@ const seeds: AssemblySeed[] = [
         level_index: 0,
         block_name: 'Mong nha ong lech tang',
         sort_order: 1,
-        dimensions_json: foundationDims({ x: 0, y: 0, length: 18, width: 4, height: 1.1, foundationType: 'mong_coc' }),
+        dimensions_json: foundationDims({ x: 0, y: 0, length: 4, width: 18, height: 1.1, foundationType: 'mong_coc' }),
       },
       {
         component_type: 'wall',
@@ -1105,7 +1111,7 @@ const seeds: AssemblySeed[] = [
         level_index: 3,
         block_name: 'Mai tum + san thuong',
         sort_order: 31,
-        dimensions_json: roofDims({ x: -0.2, y: -0.2, length: 18.3, width: 4.4, height: 1.2, roofPreset: 'terrace', facadeRole: 'rear' }),
+        dimensions_json: roofDims({ x: -0.2, y: -0.2, length: 4.4, width: 18.3, height: 1.2, roofPreset: 'terrace', facadeRole: 'rear' }),
       },
     ],
   },

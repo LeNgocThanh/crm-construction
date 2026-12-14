@@ -10,17 +10,7 @@ const nextConfig = {
     serverComponentsExternalPackages: ['@prisma/client', 'prisma'],
   },
 
-  // Serve local uploads as static files
-  // Khi STORAGE_PROVIDER=local, files nằm trong public/uploads/
-  // Nginx có thể serve trực tiếp thư mục này khi production
-  async headers() {
-    return [
-      {
-        source: '/uploads/:path*',
-        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
-      },
-    ]
-  },
+  // File upload lưu trên Cloudinary (xem src/lib/cloudinary.ts), không còn thư mục public/uploads
 }
 
 module.exports = nextConfig

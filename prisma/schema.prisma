@@ -475,6 +475,8 @@ model ConstructionProject {
   progress_actual_percent  Float? // % thuc te hien tai
   delay_days               Int? // so ngay tre (co the tinh tu milestone)
   risk_level               String? // low | medium | high | critical
+  investor_share_token      String?   @unique // link chia sẻ báo cáo chủ đầu tư không cần đăng nhập
+  investor_share_expires_at DateTime?
   start_date               DateTime?
   expected_end_date        DateTime?
   actual_end_date          DateTime?
@@ -515,6 +517,8 @@ model ConstructionProject {
   material_allocations    ProjectMaterialAllocation[]
   direct_purchase_items   ProjectDirectPurchaseItem[]
   material_ledger_entries ProjectMaterialLedger[]
+  inventory_transactions  InventoryTransaction[]   @relation("InventoryTransactionProject")
+  inventory_purchase_requests InventoryPurchaseRequest[] @relation("InventoryPurchaseRequestProject")
   labor_engagements       ProjectLaborEngagement[]
   labor_attendances       ProjectLaborAttendance[]
   labor_roster_entries    ProjectLaborRoster[]
@@ -2514,6 +2518,7 @@ model EstimationCatalogItem {
   item_type   String // material | labor | equipment | fixture | service
   item_group  String // ket_cau | xay_to | hoan_thien | mep_dien | mep_nuoc | noi_that | khac
   item_unit   String
+  site_tracking String? // track | expense; trống = theo nhóm (khác → expense, còn lại → track)
   specs       Json?
   description String?  @db.Text
   is_active   Boolean  @default(true)
@@ -2691,6 +2696,8 @@ model InventoryTransaction {
   supplier_id    String?
   reference_type String? // estimate_quote | purchase_order | manual | transfer | stock_audit
   reference_id   String?
+  project_id     String? // dự án nhận vật tư (phiếu xuất cho công trình)
+  attachments_json Json? // [{ url, name, mime_type, file_record_id }]
   status         String   @default("posted") // draft | posted | canceled
   note           String?  @db.Text
   created_by     String?
@@ -2699,6 +2706,7 @@ model InventoryTransaction {
 
   warehouse Warehouse                  @relation(fields: [warehouse_id], references: [id], onDelete: Restrict)
   supplier  Supplier?                  @relation(fields: [supplier_id], references: [id], onDelete: SetNull)
+  project   ConstructionProject?       @relation("InventoryTransactionProject", fields: [project_id], references: [id], onDelete: SetNull)
   items     InventoryTransactionItem[]
   applied_stock_audits InventoryStockAudit[] @relation("InventoryStockAuditAppliedTxn")
   price_logs InventoryMaterialPriceLog[]
@@ -2706,6 +2714,7 @@ model InventoryTransaction {
   @@index([warehouse_id, txn_date])
   @@index([supplier_id, txn_date])
   @@index([reference_type, reference_id])
+  @@index([project_id, txn_date])
   @@map("inventory_transactions")
 }
 
@@ -2740,6 +2749,9 @@ model InventoryPurchaseRequest {
   request_date     DateTime @default(now())
   needed_date      DateTime?
   status           String   @default("draft") // draft | submitted | approved | rejected | cancelled | ordered
+  project_id       String? // mua cho công trình nào (nếu có)
+  source_type      String? // low_stock | project_plan
+  source_id        String? // id kế hoạch vật tư khi source_type = project_plan
   note             String?  @db.Text
   created_by       String?
   approved_by      String?
@@ -2753,12 +2765,14 @@ model InventoryPurchaseRequest {
 
   warehouse       Warehouse                 @relation(fields: [warehouse_id], references: [id], onDelete: Restrict)
   supplier        Supplier?                 @relation(fields: [supplier_id], references: [id], onDelete: SetNull)
+  project         ConstructionProject?      @relation("InventoryPurchaseRequestProject", fields: [project_id], references: [id], onDelete: SetNull)
   items           InventoryPurchaseRequestItem[]
   purchase_orders InventoryPurchaseOrder[]
 
   @@index([warehouse_id, request_date])
   @@index([supplier_id, request_date])
   @@index([status, request_date])
+  @@index([project_id, request_date])
   @@map("inventory_purchase_requests")
 }
 
@@ -2799,6 +2813,8 @@ model InventoryPurchaseOrder {
   confirmed_at   DateTime?
   cancelled_by   String?
   cancelled_at   DateTime?
+  closed_by      String?
+  closed_at      DateTime? // đóng đơn khi không nhận nốt phần còn thiếu
   created_at     DateTime @default(now())
   updated_at     DateTime @updatedAt
 
