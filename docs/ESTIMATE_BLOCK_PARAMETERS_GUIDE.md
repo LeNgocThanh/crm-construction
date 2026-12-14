@@ -90,10 +90,17 @@ Noi ngan gon:
 
 ### 2.2 Nhom hinh hoc
 
-`x_m`, `y_m`, `z_m`
-- Toa do block trong assembly.
-- `designer-2d` dung `x_m`, `y_m`.
-- `designer-3d` dung du ca 3 truc.
+`x_m`, `y_m`, `z_m`, `coord_system`
+- Quy uoc mat bang (`coord_system = 'plan'`), logic nam o `src/lib/estimate/assembly-layout.ts`:
+  - `x_m`: mat bang, chieu ngang mat tien.
+  - `y_m`: mat bang, chieu sau tu mat tien (`y_m = 0`) vao trong.
+  - `z_m`: chi la do lech cao do so voi san tang (nha lech tang, tran xep chong...), mac dinh 0.
+  - Cao do san tang TU TINH theo `level_index`: chieu cao tang = dinh cao nhat (`z_m + height_m`) cua block trong tang, khong tinh mong / ham / mai.
+  - Mong / ham nam duoi mat dat. Mai dat len dinh tang neu phong cung tang che > 50% dien tich mai, nguoc lai dat o san tang.
+- `designer-2d` la mat bang theo tang (sua `x_m`, `y_m`, `length_m`, `width_m`, `z_m`).
+- `designer-3d` hien thi cao do tu tinh; keo len/xuong = sua `z_m`.
+- Du lieu cu (truoc 12/2026) dung `y_m` = cao do, `z_m` = chieu sau: designer tu nhan biet va chuyen khi hien thi; chuyen han bang `npx tsx scripts/migrate-assembly-coords.ts --apply`.
+- Engine du toan khong dung toa do, chi dung kich thuoc.
 
 `length_m`, `width_m`, `height_m`
 - Kich thuoc chinh cua block.

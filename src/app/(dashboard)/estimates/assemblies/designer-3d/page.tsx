@@ -3,10 +3,17 @@
 import { Fragment, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Canvas } from '@react-three/fiber'
-import { OrbitControls, Grid, Html, TransformControls } from '@react-three/drei'
+import { OrbitControls, Html, TransformControls } from '@react-three/drei'
 import * as THREE from 'three'
 import { OBJExporter } from 'three/examples/jsm/exporters/OBJExporter.js'
 import { ASSEMBLY_COMPONENT_VISUALS, getAssemblyComponentVisual } from '@/lib/estimate/block-visuals'
+import { SceneEnvironment, type SceneBounds } from '@/components/estimate/three/SceneEnvironment'
+import { CameraRig, CAMERA_VIEW_OPTIONS, type CameraViewPreset } from '@/components/estimate/three/CameraRig'
+import { BoxEdges } from '@/components/estimate/three/BoxEdges'
+import { DimensionLines, RoofMesh, RoomShell, WallSlab } from '@/components/estimate/three/BuildingParts'
+import { visualToFaceOpening } from '@/components/estimate/three/geometry'
+import { COORD_SYSTEM_PLAN, computeLevels, convertLegacyAssembly, detectAssemblyCoordSystem, resolveBlockDims, toWorldPlacement, worldToDataCoords } from '@/lib/estimate/assembly-layout'
+import { SCENE_THEMES, MAQUETTE_COLORS, MAQUETTE_MATERIALS, SPACE_TYPE_COLORS, getSpaceTypeKey, getSpaceTypeColor } from '@/components/estimate/three/scene-theme'
 import { buildPresetOptions, getOpeningPresetConfig, getRoofPresetConfig, getStairPresetConfig, type PresetTaxonomyRow } from '@/lib/estimate/preset-taxonomies'
 
 type Block = {
@@ -48,6 +55,7 @@ type PlacedBlock = {
   length: number
   width: number
   height: number
+  levelBase: number
 }
 type LayoutPresetKey = 'zero' | 'compact' | 'standard' | 'spacious'
 type LayoutModeKey = 'pack' | 'by_length'
@@ -62,7 +70,7 @@ type OpeningDraft = {
   height: number
   sill: number
 }
-type OpeningVisual = { x: number; y: number; z: number; w: number; h: number; color: string; rotateY?: number }
+type OpeningVisual = { x: number; y: number; z: number; w: number; h: number; color: string; rotateY?: number; kind: 'door' | 'window' | 'vent' }
 type DesignerViewMode = 'solid' | 'xray' | 'presentation'
 type ColorPresetKey = 'default' | 'pastel' | 'contrast' | 'print_friendly'
 type EditorMode = 'quick' | 'standard' | 'advanced'
@@ -339,27 +347,10 @@ function n(v: unknown) {
   return Number.isFinite(x) ? x : null
 }
 
-function pickNum(obj: Record<string, unknown> | null | undefined, keys: string[]) {
-  const src = obj && typeof obj === 'object' ? obj : {}
-  for (const k of keys) {
-    const x = n((src as any)[k])
-    if (x != null && x > 0) return x
-  }
-  return null
-}
 
+/** Kich thuoc + toa do DU LIEU (x_m, y_m = mat bang, z_m = lech cao do). Khong phai toa do the gioi 3D. */
 function blockGeom(block: Block) {
-  const d = block.dimensions_json || {}
-  const minDim = minSizeByComponentType(block.component_type)
-  const area = pickNum(d, ['area_m2', 'area', 'floor_area', 'footprint_area'])
-  const length = Math.max(minDim, pickNum(d, ['length_m', 'length', 'build_length_m']) || Math.max(2, Math.sqrt(area || 25)))
-  const width = Math.max(minDim, pickNum(d, ['width_m', 'width', 'build_width_m']) || 4)
-  const defaultHeight = Math.max(2.8, area ? Math.sqrt(area) * 0.25 : 3.6)
-  const height = Math.max(minDim, pickNum(d, ['height_m', 'floor_height_m', 'height']) || defaultHeight)
-  const x = n((d as any).x_m) ?? 0
-  const y = n((d as any).y_m) ?? 0
-  const z = n((d as any).z_m) ?? 0
-  return { length, width, height, x, y, z }
+  return resolveBlockDims(block)
 }
 
 function intersectVolume(a: PlacedBlock, b: PlacedBlock) {
@@ -415,6 +406,11 @@ function getStairPreset(block: Block, draft?: Partial<Draft3DSemantic>) {
   return String(draft?.stair_preset ?? (dims as any).stair_preset ?? '').trim()
 }
 
+const ROOF_COMPONENT_TYPES = new Set(['roof', 'tum_roof'])
+/** Block khong gian: o che do "vo tuong" ve san + vach mong khoet cua, khong tran. */
+const SHELL_COMPONENT_TYPES = new Set(['room', 'tum'])
+const SHAPED_ROOF_PRESETS = new Set(['thai_basic', 'lean_to', 'terrace'])
+
 function getBodyAndRoofHeight(totalHeight: number, roofPreset: string, roofConfig?: ReturnType<typeof getRoofPresetConfig>) {
   if (!roofPreset || roofPreset === 'flat') return { bodyHeight: totalHeight, roofHeight: 0 }
   const roofRatio = roofConfig?.roof_height_ratio && roofConfig.roof_height_ratio > 0 ? roofConfig.roof_height_ratio : 0.28
@@ -438,17 +434,17 @@ function getOpeningVisual(openingPreset: string, length: number, bodyHeight: num
   const minSill = openingConfig?.min_sill && openingConfig.min_sill >= 0 ? openingConfig.min_sill : undefined
   switch (openingPreset) {
     case 'door_single':
-      return [{ x: 0, y: -bodyHeight / 2 + Math.min(bodyHeight * (sillRatio ?? 0.32), minSill ?? 1.05), z: faceZ, w: Math.max(minWidth ?? 0.7, length * (widthRatio ?? 0.18)), h: Math.min(bodyHeight * (heightRatio ?? 0.64), maxHeight ?? 2.1), color: colorDoor }]
+      return [{ kind: 'door', x: 0, y: -bodyHeight / 2 + Math.min(bodyHeight * (sillRatio ?? 0.32), minSill ?? 1.05), z: faceZ, w: Math.max(minWidth ?? 0.7, length * (widthRatio ?? 0.18)), h: Math.min(bodyHeight * (heightRatio ?? 0.64), maxHeight ?? 2.1), color: colorDoor }]
     case 'door_double':
-      return [{ x: 0, y: -bodyHeight / 2 + Math.min(bodyHeight * (sillRatio ?? 0.32), minSill ?? 1.05), z: faceZ, w: Math.max(minWidth ?? 1.4, length * (widthRatio ?? 0.32)), h: Math.min(bodyHeight * (heightRatio ?? 0.64), maxHeight ?? 2.2), color: colorDoor }]
+      return [{ kind: 'door', x: 0, y: -bodyHeight / 2 + Math.min(bodyHeight * (sillRatio ?? 0.32), minSill ?? 1.05), z: faceZ, w: Math.max(minWidth ?? 1.4, length * (widthRatio ?? 0.32)), h: Math.min(bodyHeight * (heightRatio ?? 0.64), maxHeight ?? 2.2), color: colorDoor }]
     case 'door_sliding':
-      return [{ x: 0, y: -bodyHeight / 2 + Math.min(bodyHeight * (sillRatio ?? 0.28), minSill ?? 0.95), z: faceZ, w: Math.max(minWidth ?? 1.6, length * (widthRatio ?? 0.38)), h: Math.min(bodyHeight * (heightRatio ?? 0.56), maxHeight ?? 1.95), color: colorDoor }]
+      return [{ kind: 'door', x: 0, y: -bodyHeight / 2 + Math.min(bodyHeight * (sillRatio ?? 0.28), minSill ?? 0.95), z: faceZ, w: Math.max(minWidth ?? 1.6, length * (widthRatio ?? 0.38)), h: Math.min(bodyHeight * (heightRatio ?? 0.56), maxHeight ?? 1.95), color: colorDoor }]
     case 'window_small':
-      return [{ x: 0, y: Math.max(minSill ?? -0.1, bodyHeight * (sillRatio ?? 0.08)), z: faceZ, w: Math.max(minWidth ?? 0.9, length * (widthRatio ?? 0.22)), h: Math.max(maxHeight ?? 0.6, bodyHeight * (heightRatio ?? 0.22)), color: colorWindow }]
+      return [{ kind: 'window', x: 0, y: Math.max(minSill ?? -0.1, bodyHeight * (sillRatio ?? 0.08)), z: faceZ, w: Math.max(minWidth ?? 0.9, length * (widthRatio ?? 0.22)), h: Math.max(maxHeight ?? 0.6, bodyHeight * (heightRatio ?? 0.22)), color: colorWindow }]
     case 'window_large':
-      return [{ x: 0, y: Math.max(minSill ?? 0, bodyHeight * (sillRatio ?? 0.06)), z: faceZ, w: Math.max(minWidth ?? 1.6, length * (widthRatio ?? 0.42)), h: Math.max(maxHeight ?? 0.8, bodyHeight * (heightRatio ?? 0.3)), color: colorWindow }]
+      return [{ kind: 'window', x: 0, y: Math.max(minSill ?? 0, bodyHeight * (sillRatio ?? 0.06)), z: faceZ, w: Math.max(minWidth ?? 1.6, length * (widthRatio ?? 0.42)), h: Math.max(maxHeight ?? 0.8, bodyHeight * (heightRatio ?? 0.3)), color: colorWindow }]
     case 'vent':
-      return [{ x: 0, y: bodyHeight * (sillRatio ?? 0.22), z: faceZ, w: Math.max(minWidth ?? 0.7, length * (widthRatio ?? 0.18)), h: Math.max(maxHeight ?? 0.32, bodyHeight * (heightRatio ?? 0.12)), color: colorVent }]
+      return [{ kind: 'vent', x: 0, y: bodyHeight * (sillRatio ?? 0.22), z: faceZ, w: Math.max(minWidth ?? 0.7, length * (widthRatio ?? 0.18)), h: Math.max(maxHeight ?? 0.32, bodyHeight * (heightRatio ?? 0.12)), color: colorVent }]
     default:
       return []
   }
@@ -500,6 +496,7 @@ function openingsToVisuals(openings: OpeningDraft[], length: number, bodyHeight:
         h: opening.height,
         color: opening.type === 'door' ? '#1d4ed8' : opening.type === 'window' ? '#7dd3fc' : '#cbd5e1',
         rotateY: Math.PI / 2,
+        kind: opening.type,
       }
     }
     return {
@@ -510,6 +507,7 @@ function openingsToVisuals(openings: OpeningDraft[], length: number, bodyHeight:
       h: opening.height,
       color: opening.type === 'door' ? '#1d4ed8' : opening.type === 'window' ? '#7dd3fc' : '#cbd5e1',
       rotateY: 0,
+      kind: opening.type,
     }
   })
 }
@@ -599,60 +597,6 @@ function FoldSection({ title, children, defaultOpen = false }: { title: string; 
   )
 }
 
-function BlockMesh({ block, selected, onSelect }: { block: Block; selected: boolean; onSelect: () => void }) {
-  const g = blockGeom(block)
-  const color = getAssemblyComponentVisual(block.component_type).color
-  const roofPreset = getRoofPreset(block)
-  const { bodyHeight, roofHeight } = getBodyAndRoofHeight(g.height, roofPreset)
-  const openingVisuals = getOpeningVisuals(block, undefined, g.length, bodyHeight, g.width)
-  const stairPreset = getStairPreset(block)
-  const stairVisuals = getStairVisuals(stairPreset, g.length, bodyHeight, g.width)
-  const pos: [number, number, number] = [g.x + g.length / 2, g.height / 2 + g.z, g.y + g.width / 2]
-  return (
-    <group position={pos} onClick={(e) => { e.stopPropagation(); onSelect() }}>
-      <mesh castShadow receiveShadow position={[0, (bodyHeight - g.height) / 2, 0]}>
-        <boxGeometry args={[g.length, bodyHeight, g.width]} />
-        <meshStandardMaterial color={color} transparent opacity={selected ? 0.75 : 0.5} emissive={selected ? new THREE.Color('#ffffff') : new THREE.Color('#000000')} emissiveIntensity={selected ? 0.08 : 0} />
-      </mesh>
-      {roofPreset === 'terrace' && (
-        <mesh castShadow receiveShadow position={[0, g.height / 2 - 0.05, 0]}>
-          <boxGeometry args={[g.length, 0.1, g.width]} />
-          <meshStandardMaterial color="#cbd5e1" transparent opacity={selected ? 0.82 : 0.62} />
-        </mesh>
-      )}
-      {roofPreset === 'lean_to' && roofHeight > 0 && (
-        <mesh castShadow receiveShadow position={[0, bodyHeight / 2, 0]} rotation={[0, 0, -0.18]}>
-          <boxGeometry args={[g.length, roofHeight, g.width]} />
-          <meshStandardMaterial color="#f59e0b" transparent opacity={selected ? 0.88 : 0.7} />
-        </mesh>
-      )}
-      {roofPreset === 'thai_basic' && roofHeight > 0 && (
-        <mesh castShadow receiveShadow position={[0, bodyHeight / 2 + roofHeight / 2, 0]}>
-          <coneGeometry args={[Math.max(g.length, g.width) * 0.55, roofHeight, 4]} />
-          <meshStandardMaterial color="#dc2626" transparent opacity={selected ? 0.88 : 0.72} />
-        </mesh>
-      )}
-      {openingVisuals.map((opening, idx) => (
-        <mesh key={`opening-${idx}`} position={[opening.x, opening.y, opening.z]} rotation={[0, opening.rotateY || 0, 0]}>
-          <planeGeometry args={[opening.w, opening.h]} />
-          <meshStandardMaterial color={opening.color} transparent opacity={selected ? 0.92 : 0.82} side={THREE.DoubleSide} />
-        </mesh>
-      ))}
-      {stairVisuals.map((step, idx) => (
-        <mesh key={`${stairPreset}-${idx}`} position={[step.x, step.y, step.z]}>
-          <boxGeometry args={[step.l, step.h, step.w]} />
-          <meshStandardMaterial color="#e5e7eb" transparent opacity={selected ? 0.9 : 0.78} />
-        </mesh>
-      ))}
-      <Html position={[0, g.height / 2 + 0.15, 0]} center style={{ pointerEvents: 'none' }}>
-        <div style={{ fontSize: 11, color: '#e2e8f0', background: 'rgba(15,23,42,.75)', padding: '2px 6px', borderRadius: 6, whiteSpace: 'nowrap' }}>
-          {block.block_name || block.component_type}
-        </div>
-      </Html>
-    </group>
-  )
-}
-
 export default function AssemblyDesigner3DPage() {
   const sp = useSearchParams()
   const router = useRouter()
@@ -677,6 +621,14 @@ export default function AssemblyDesigner3DPage() {
   const [stackTargetBlockId, setStackTargetBlockId] = useState('')
   const [showAxisMetrics, setShowAxisMetrics] = useState(true)
   const [viewMode, setViewMode] = useState<DesignerViewMode>('solid')
+  const [cameraView, setCameraView] = useState<CameraViewPreset>('perspective')
+  const [cameraFitNonce, setCameraFitNonce] = useState(0)
+  // null = theo che do xem (Presentation -> vo tuong, con lai -> hop khoi)
+  const [shellOverride, setShellOverride] = useState<'shell' | 'box' | null>(null)
+  const [explodeGap, setExplodeGap] = useState(0)
+  const [cutLevel, setCutLevel] = useState<number | 'all'>('all')
+  const [showRoomLabels, setShowRoomLabels] = useState(true)
+  const [showDimensions, setShowDimensions] = useState(true)
   const [editorMode, setEditorMode] = useState<EditorMode>('standard')
   const [colorPreset, setColorPreset] = useState<ColorPresetKey>('default')
   const [componentColorOverrides, setComponentColorOverrides] = useState<Record<string, string>>({})
@@ -846,15 +798,21 @@ export default function AssemblyDesigner3DPage() {
     return map
   }, [taxonomies])
 
+  const assemblyCoordSystem = useMemo(() => detectAssemblyCoordSystem(selectedAssembly?.blocks || []), [selectedAssembly])
+
   useEffect(() => {
     const next: Record<string, Draft3DSemantic> = {}
-    for (const b of selectedAssembly?.blocks || []) {
+    const srcBlocks = selectedAssembly?.blocks || []
+    // Du lieu theo quy uoc cu (y_m = cao do): chuyen sang quy uoc mat bang ngay khi nap, luu lai se ghi theo quy uoc moi.
+    const legacyDims = assemblyCoordSystem === 'legacy' ? convertLegacyAssembly(srcBlocks) : null
+    for (const b of srcBlocks) {
       const g = blockGeom(b)
       const dims = b.dimensions_json && typeof b.dimensions_json === 'object' ? b.dimensions_json : {}
+      const coords = legacyDims?.get(b.id) ?? (dims as Record<string, unknown>)
       next[b.id] = {
-        x_m: g.x,
-        y_m: g.y,
-        z_m: g.z,
+        x_m: Number(coords.x_m ?? g.x) || 0,
+        y_m: Number(coords.y_m ?? g.y) || 0,
+        z_m: Number(coords.z_m ?? g.z) || 0,
         length_m: g.length,
         width_m: g.width,
         height_m: g.height,
@@ -881,7 +839,7 @@ export default function AssemblyDesigner3DPage() {
     setDrafts(next)
     setUndoStack([])
     setRedoStack([])
-  }, [selectedAssemblyId, selectedAssembly])
+  }, [selectedAssemblyId, selectedAssembly, assemblyCoordSystem])
 
   const levels = useMemo(() => {
     const s = new Set<number>()
@@ -898,47 +856,20 @@ export default function AssemblyDesigner3DPage() {
     return src.filter((x) => Number(x.level_index) === selectedLevel)
   }, [selectedAssembly, selectedLevel])
 
+  // Cao do tung tang luon tinh tu TOAN BO block (ke ca khi dang loc 1 tang) de vi tri khong nhay.
+  const levelInfo = useMemo(
+    () => computeLevels(selectedAssembly?.blocks || [], (b) => resolveBlockDims(b, drafts[b.id])),
+    [selectedAssembly, drafts]
+  )
+
   const placedBlocks = useMemo(() => {
     const out: PlacedBlock[] = []
-    let cursorX = 0
-    let cursorY = 0
-    let rowMaxW = 0
-    const rowLimit = 35
-
     for (const b of blocks) {
-      const g = blockGeom(b)
-      const d = drafts[b.id] || {}
-      const length = d.length_m ?? g.length
-      const width = d.width_m ?? g.width
-      const height = d.height_m ?? g.height
-      const hasManualXY = d.x_m != null || d.y_m != null || g.x !== 0 || g.y !== 0
-
-      let x = d.x_m ?? g.x
-      let y = d.y_m ?? g.y
-      if (!hasManualXY) {
-        if (cursorX + length > rowLimit) {
-          cursorX = 0
-          cursorY += rowMaxW + 1
-          rowMaxW = 0
-        }
-        x = cursorX
-        y = cursorY
-        cursorX += length + 1
-        rowMaxW = Math.max(rowMaxW, width)
-      }
-
-      out.push({
-        block: b,
-        x,
-        y,
-        z: d.z_m ?? g.z,
-        length,
-        width,
-        height,
-      })
+      const w = toWorldPlacement(b, resolveBlockDims(b, drafts[b.id]), levelInfo)
+      out.push({ block: b, x: w.x, y: w.y, z: w.z, length: w.length, width: w.width, height: w.height, levelBase: w.levelBase })
     }
     return out
-  }, [blocks, drafts])
+  }, [blocks, drafts, levelInfo])
 
   const selectedBlock = useMemo(() => blocks.find((x) => x.id === selectedBlockId) || null, [blocks, selectedBlockId])
   const selectedPlaced = useMemo(() => placedBlocks.find((x) => x.block.id === selectedBlockId) || null, [placedBlocks, selectedBlockId])
@@ -985,11 +916,67 @@ export default function AssemblyDesigner3DPage() {
       zMax: Number(zMax.toFixed(2)),
     }
   }, [placedBlocks])
+  useEffect(() => {
+    setCutLevel('all')
+    setExplodeGap(0)
+  }, [selectedAssemblyId])
+  const shellMode = (shellOverride ??(viewMode === 'presentation' ? 'shell' : 'box')) === 'shell'
+  // Danh sach ve that su: cat tai tang N (an tang tren + mai/tran cua tang N), tach tang theo khoang explodeGap.
+  const renderBlocks = useMemo(() => {
+    const rank = new Map(levels.map((lv, i) => [lv, i]))
+    const out: Array<PlacedBlock & { dy: number; lv: number; type: string }> = []
+    for (const pb of placedBlocks) {
+      const lv = Math.trunc(Number(pb.block.level_index)) || 0
+      const type = String(pb.block.component_type || '').trim().toLowerCase()
+      if (cutLevel !== 'all') {
+        if (lv > cutLevel) continue
+        if (lv === cutLevel && (ROOF_COMPONENT_TYPES.has(type) || type === 'ceiling')) continue
+      }
+      if (shellMode && type === 'ceiling') continue
+      out.push({ ...pb, dy: (rank.get(lv) ?? 0) * explodeGap, lv, type })
+    }
+    return out
+  }, [placedBlocks, levels, cutLevel, explodeGap, shellMode])
+  const sceneBounds = useMemo<SceneBounds>(() => {
+    if (renderBlocks.length === 0) return { min: [0, 0, 0], max: [10, 4, 10] }
+    const min: [number, number, number] = [Infinity, Infinity, Infinity]
+    const max: [number, number, number] = [-Infinity, -Infinity, -Infinity]
+    for (const pb of renderBlocks) {
+      min[0] = Math.min(min[0], pb.x)
+      min[1] = Math.min(min[1], pb.y + pb.dy)
+      min[2] = Math.min(min[2], pb.z)
+      max[0] = Math.max(max[0], pb.x + pb.length)
+      max[1] = Math.max(max[1], pb.y + pb.dy + pb.height)
+      max[2] = Math.max(max[2], pb.z + pb.width)
+    }
+    min[1] = Math.min(0, min[1])
+    return { min, max }
+  }, [renderBlocks])
+  const sceneTheme = SCENE_THEMES[viewMode]
+  const cameraFitKey = `${selectedAssembly?.id || ''}|${selectedLevel}|${cameraFitNonce}`
+  const spaceLegend = useMemo(() => {
+    const seen = new Set<string>()
+    for (const pb of placedBlocks) {
+      const key = getSpaceTypeKey(pb.block.dimensions_json, drafts[pb.block.id]?.space_type)
+      if (key && SPACE_TYPE_COLORS[key]) seen.add(key)
+    }
+    return Object.entries(SPACE_TYPE_COLORS).filter(([key]) => seen.has(key))
+  }, [placedBlocks, drafts])
   const viewModeLabel = viewMode === 'solid' ? 'Solid' : viewMode === 'xray' ? 'X-ray' : 'Presentation'
   function getComponentDisplayColor(componentType?: string | null) {
     const key = String(componentType || '').trim().toLowerCase()
     const presetColors = COLOR_PRESETS[colorPreset] || {}
     return componentColorOverrides[key] || presetColors[key] || getAssemblyComponentVisual(componentType).color
+  }
+  function getBlockBodyColor(block: Block) {
+    const type = String(block.component_type || '').trim().toLowerCase()
+    if (viewMode === 'presentation') return MAQUETTE_COLORS[type] || '#f5f3ee'
+    // Solid: phong / thang / tum to theo cong nang (neu user chua tu doi mau nhom block do)
+    if (viewMode === 'solid' && !componentColorOverrides[type] && (type === 'room' || type === 'stair' || type === 'tum')) {
+      const spaceColor = getSpaceTypeColor(getSpaceTypeKey(block.dimensions_json, drafts[block.id]?.space_type))
+      if (spaceColor) return spaceColor
+    }
+    return getComponentDisplayColor(type)
   }
   function updateComponentColor(componentType: string, color: string) {
     const key = String(componentType || '').trim().toLowerCase()
@@ -1012,6 +999,11 @@ export default function AssemblyDesigner3DPage() {
     setViewMode('solid')
     setColorPreset('default')
     setComponentColorOverrides({})
+    setShellOverride(null)
+    setExplodeGap(0)
+    setCutLevel('all')
+    setShowRoomLabels(true)
+    setShowDimensions(true)
     try {
       window.localStorage.removeItem(DESIGNER_3D_VIEW_MODE_KEY)
       window.localStorage.removeItem(DESIGNER_3D_COLOR_PRESET_KEY)
@@ -1166,10 +1158,18 @@ export default function AssemblyDesigner3DPage() {
   function stackSelectedBlockOnTop3D() {
     if (!selectedBlock || !stackTargetPlaced) return
     if (isBlockLocked(selectedBlock)) return
+    const selectedDims = resolveBlockDims(selectedBlock, drafts[selectedBlock.id])
+    const coords = worldToDataCoords(
+      selectedBlock,
+      // Can mep mat tien (front) cua 2 block thang hang
+      { x: stackTargetPlaced.x, y: stackTargetPlaced.y + stackTargetPlaced.height, z: stackTargetPlaced.z + stackTargetPlaced.width - selectedDims.width },
+      selectedDims,
+      levelInfo
+    )
     updateDraft(selectedBlock.id, {
-      x_m: Number(stackTargetPlaced.x.toFixed(2)),
-      z_m: Number(stackTargetPlaced.z.toFixed(2)),
-      y_m: Number((stackTargetPlaced.y + stackTargetPlaced.height).toFixed(2)),
+      x_m: Number(coords.x_m.toFixed(2)),
+      y_m: Number(coords.y_m.toFixed(2)),
+      z_m: Number(coords.z_m.toFixed(2)),
     })
   }
   function runAutoLayout3D() {
@@ -1184,7 +1184,6 @@ export default function AssemblyDesigner3DPage() {
     const levelsSorted = Array.from(byLevel.keys()).sort((a, b) => a - b)
     const next = { ...drafts }
     const rowLimitM = 40
-    let baseY = 0
     for (const lv of levelsSorted) {
       const list = (byLevel.get(lv) || []).filter((b) => !isBlockLocked(b)).sort((a: any, b: any) => {
         const la = Number.isFinite(Number(a?.length_order)) ? Number(a.length_order) : 0
@@ -1212,7 +1211,7 @@ export default function AssemblyDesigner3DPage() {
           const g = blockGeom(b)
           const d = next[b.id] || {}
           const x0 = Number.isFinite(Number(d.x_m)) ? Number(d.x_m) : g.x
-          const z0 = Number.isFinite(Number(d.z_m)) ? Number(d.z_m) : g.z
+          const z0 = Number.isFinite(Number(d.y_m)) ? Number(d.y_m) : g.y
           minX = Math.min(minX, x0)
           minZ = Math.min(minZ, z0)
         }
@@ -1253,12 +1252,12 @@ export default function AssemblyDesigner3DPage() {
               const width = d.width_m ?? g.width
               const height = d.height_m ?? g.height
               groupMaxL = Math.max(groupMaxL, length)
-              groupMaxH = Math.max(groupMaxH, height)
+              groupMaxH = Math.max(groupMaxH, width)
               next[b.id] = {
                 ...(next[b.id] || {}),
                 x_m: Number(cursorX.toFixed(2)),
-                y_m: Number((baseY + localYOffset).toFixed(2)),
-                z_m: Number(levelAnchorZ.toFixed(2)),
+                y_m: Number((levelAnchorZ + localYOffset).toFixed(2)),
+                z_m: 0,
                 length_m: Number(length.toFixed(2)),
                 width_m: Number(width.toFixed(2)),
                 height_m: Number(height.toFixed(2)),
@@ -1289,8 +1288,8 @@ export default function AssemblyDesigner3DPage() {
           next[b.id] = {
             ...(next[b.id] || {}),
             x_m: Number(cursorX.toFixed(2)),
-            y_m: Number((baseY + localYOffset).toFixed(2)),
-            z_m: Number(cursorZ.toFixed(2)),
+            y_m: Number(cursorZ.toFixed(2)),
+            z_m: 0,
             length_m: Number(length.toFixed(2)),
             width_m: Number(width.toFixed(2)),
             height_m: Number(height.toFixed(2)),
@@ -1300,13 +1299,14 @@ export default function AssemblyDesigner3DPage() {
           levelMaxH = Math.max(levelMaxH, height)
         }
       }
-      baseY += levelMaxH + gapY
     }
     setDraftsWithHistory(next)
   }
 
   async function saveSelectedBlock3D() {
     if (!selectedBlock) return
+    // Assembly theo quy uoc cu: phai luu ca bo de tat ca block cung chuyen sang quy uoc mat bang.
+    if (assemblyCoordSystem === 'legacy') return saveAllBlocks3D()
     const d = drafts[selectedBlock.id] || {}
     setSavingBlockId(selectedBlock.id)
     try {
@@ -1317,6 +1317,7 @@ export default function AssemblyDesigner3DPage() {
         x_m: clampCoord(d.x_m ?? blockGeom(selectedBlock).x),
         y_m: clampCoord(d.y_m ?? blockGeom(selectedBlock).y),
         z_m: clampCoord(d.z_m ?? blockGeom(selectedBlock).z),
+        coord_system: COORD_SYSTEM_PLAN,
         length_m: clampSize(d.length_m ?? blockGeom(selectedBlock).length, minType),
         width_m: clampSize(d.width_m ?? blockGeom(selectedBlock).width, minType),
         height_m: clampSize(d.height_m ?? blockGeom(selectedBlock).height, minType),
@@ -1367,6 +1368,7 @@ export default function AssemblyDesigner3DPage() {
           x_m: clampCoord(d.x_m ?? g.x),
           y_m: clampCoord(d.y_m ?? g.y),
           z_m: clampCoord(d.z_m ?? g.z),
+          coord_system: COORD_SYSTEM_PLAN,
           length_m: clampSize(d.length_m ?? g.length, minType),
           width_m: clampSize(d.width_m ?? g.width, minType),
           height_m: clampSize(d.height_m ?? g.height, minType),
@@ -1758,7 +1760,7 @@ export default function AssemblyDesigner3DPage() {
     <span className="toolbar3d__meta-sep">·</span>
     <span>Orbit: chuột trái xoay, chuột phải pan, scroll zoom</span>
     <span className="toolbar3d__meta-sep">·</span>
-    <span>Trục: X=dài, Y=cao (map từ y_m của 2D), Z=rộng/sâu</span>
+    <span>Mặt bằng: x_m = ngang mặt tiền, y_m = sâu vào trong · Cao độ tự tính theo tầng, z_m = lệch cao độ thêm</span>
     <span className="toolbar3d__meta-sep">·</span>
     <span>Giới hạn tọa độ ±{MAX_COORD}m</span>
   </div>
@@ -1782,7 +1784,7 @@ export default function AssemblyDesigner3DPage() {
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: 12 }}>
-        <div className="card" style={{ padding: 0, overflow: 'hidden', minHeight: 560 }}>
+        <div className="card" style={{ padding: 0, overflow: 'hidden', minHeight: 560, position: 'relative' }}>
           {loading ? (
             <div style={{ padding: 30, fontSize: 12, color: 'var(--text3)' }}>Dang tai...</div>
           ) : error ? (
@@ -1790,30 +1792,36 @@ export default function AssemblyDesigner3DPage() {
           ) : !selectedAssembly ? (
             <div style={{ padding: 30, fontSize: 12, color: 'var(--text3)' }}>Chua co assembly.</div>
           ) : (
+            <>
             <Canvas
               shadows
-              camera={{ position: [20, 16, 20], fov: 45 }}
-              gl={{ preserveDrawingBuffer: true }}
-              onCreated={({ gl }) => { glRef.current = gl }}
+              camera={{ position: [20, 16, 20], fov: 40 }}
+              dpr={[1, 2]}
+              gl={{ preserveDrawingBuffer: true, antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
+              onCreated={({ gl }) => {
+                glRef.current = gl
+                gl.shadowMap.type = THREE.PCFSoftShadowMap
+              }}
               onPointerMissed={() => setSelectedBlockId('')}
             >
               <Suspense fallback={null}>
-                <color attach="background" args={[viewMode === 'presentation' ? '#0a0f1c' : viewMode === 'xray' ? '#0d1526' : '#0b1220']} />
-                <ambientLight intensity={viewMode === 'presentation' ? 0.9 : viewMode === 'xray' ? 0.74 : 0.82} />
-                <directionalLight position={[20, 25, 10]} intensity={viewMode === 'presentation' ? 1.18 : 1.05} castShadow />
-                <directionalLight position={[-14, 10, -12]} intensity={viewMode === 'presentation' ? 0.42 : 0.35} />
-                <Grid args={[120, 120]} cellSize={1} cellThickness={viewMode === 'presentation' ? 0.18 : 0.28} sectionSize={5} sectionThickness={viewMode === 'presentation' ? 0.42 : 0.6} cellColor={viewMode === 'presentation' ? '#182234' : '#22304a'} sectionColor={viewMode === 'presentation' ? '#253246' : '#334155'} fadeDistance={180} fadeStrength={1} position={[0, 0, 0]} />
-                <axesHelper args={[12]} />
-                <Html position={[12.4, 0, 0]} center style={{ pointerEvents: 'none' }}>
-                  <div style={{ fontSize: 11, color: '#fca5a5', fontWeight: 700 }}>X</div>
-                </Html>
-                <Html position={[0, 12.4, 0]} center style={{ pointerEvents: 'none' }}>
-                  <div style={{ fontSize: 11, color: '#86efac', fontWeight: 700 }}>Y</div>
-                </Html>
-                <Html position={[0, 0, 12.4]} center style={{ pointerEvents: 'none' }}>
-                  <div style={{ fontSize: 11, color: '#93c5fd', fontWeight: 700 }}>Z</div>
-                </Html>
-                {showAxisMetrics && (
+                <SceneEnvironment theme={sceneTheme} bounds={sceneBounds} />
+                <CameraRig bounds={sceneBounds} view={cameraView} fitKey={cameraFitKey} />
+                {sceneTheme.showAxes && (
+                  <>
+                    <axesHelper args={[12]} />
+                    <Html position={[12.4, 0, 0]} center style={{ pointerEvents: 'none' }}>
+                      <div style={{ fontSize: 11, color: '#fca5a5', fontWeight: 700 }}>X</div>
+                    </Html>
+                    <Html position={[0, 12.4, 0]} center style={{ pointerEvents: 'none' }}>
+                      <div style={{ fontSize: 11, color: '#86efac', fontWeight: 700 }}>Y</div>
+                    </Html>
+                    <Html position={[0, 0, 12.4]} center style={{ pointerEvents: 'none' }}>
+                      <div style={{ fontSize: 11, color: '#93c5fd', fontWeight: 700 }}>Z</div>
+                    </Html>
+                  </>
+                )}
+                {showAxisMetrics && sceneTheme.showAxes && (
                   <>
                     <Html position={[axisMax.xMax + 0.4, 0, 0]} center style={{ pointerEvents: 'none' }}>
                       <div style={{ fontSize: 11, color: '#fca5a5', background: 'rgba(15,23,42,.75)', padding: '2px 6px', borderRadius: 6 }}>
@@ -1832,106 +1840,163 @@ export default function AssemblyDesigner3DPage() {
                     </Html>
                   </>
                 )}
-                {placedBlocks.map((pb) => {
-                  const { block: b, x, y, z, length, width, height } = pb
+                {renderBlocks.map((pb) => {
+                  const { block: b, x, z, length, width, height, dy, type } = pb
+                  const y = pb.y + dy
                   const roofPreset = getRoofPreset(b, drafts[b.id])
                   const roofPresetConfig = roofPresetConfigMap[String(roofPreset || '').trim().toLowerCase()]
-                  const { bodyHeight, roofHeight } = getBodyAndRoofHeight(height, roofPreset, roofPresetConfig)
+                  // Block mai co preset dang hinh: mai chiem tron chieu cao block, khong co than hop.
+                  const roofOnly = ROOF_COMPONENT_TYPES.has(type) && SHAPED_ROOF_PRESETS.has(roofPreset)
+                  const { bodyHeight, roofHeight } = roofOnly
+                    ? { bodyHeight: 0, roofHeight: height }
+                    : getBodyAndRoofHeight(height, roofPreset, roofPresetConfig)
                   const openingPreset = getOpeningPreset(b, drafts[b.id])
                   const openingPresetConfig = openingPresetConfigMap[String(openingPreset || '').trim().toLowerCase()]
-                  const openingVisuals = getOpeningVisuals(b, drafts[b.id], length, bodyHeight, width, openingPresetConfig)
+                  const openingVisuals = roofOnly ? [] : getOpeningVisuals(b, drafts[b.id], length, bodyHeight, width, openingPresetConfig)
                   const stairPreset = getStairPreset(b, drafts[b.id])
                   const stairPresetConfig = stairPresetConfigMap[String(stairPreset || '').trim().toLowerCase()]
-                  const stairVisuals = getStairVisuals(stairPreset, length, bodyHeight, width, stairPresetConfig)
-                  const color = getComponentDisplayColor(b.component_type)
+                  const stairVisuals = roofOnly ? [] : getStairVisuals(stairPreset, length, bodyHeight, width, stairPresetConfig)
+                  const isPresentation = viewMode === 'presentation'
+                  const color = getBlockBodyColor(b)
                   const selected = b.id === selectedBlockId
                   const overlapHit = overlappedIds.has(b.id)
                   const locked = isBlockLocked(b)
                   const pos: [number, number, number] = [x + length / 2, y + height / 2, z + width / 2]
-                  const bodyOpacity = selected ? (viewMode === 'xray' ? 0.48 : 0.92) : overlapHit ? (viewMode === 'xray' ? 0.4 : 0.82) : viewMode === 'xray' ? 0.24 : viewMode === 'presentation' ? 0.82 : 0.68
-                  const roofOpacity = selected ? (viewMode === 'xray' ? 0.58 : 0.94) : viewMode === 'xray' ? 0.3 : viewMode === 'presentation' ? 0.8 : 0.68
-                  const openingOpacity = selected ? 0.96 : viewMode === 'xray' ? 0.72 : 0.84
-                  const showLabel = viewMode === 'presentation' ? selected : (selected || overlapHit)
+                  // Khoi thang co bac ben trong: than khoi chi la vo kinh mo de nhin thay bac.
+                  const hollowBody = stairVisuals.length > 0
+                  const asShell = shellMode && !hollowBody && SHELL_COMPONENT_TYPES.has(type)
+                  const asWallSlab = shellMode && type === 'wall' && openingVisuals.length > 0
+                  const bodyOpacity = hollowBody
+                    ? (viewMode === 'xray' ? 0.12 : 0.2)
+                    : sceneTheme.opaque
+                      ? 1
+                      : selected ? 0.45 : overlapHit ? 0.38 : sceneTheme.bodyOpacity
+                  const bodyTransparent = bodyOpacity < 1
+                  const roofOpacity = sceneTheme.opaque ? 1 : selected ? 0.55 : 0.3
+                  const openingOpacity = sceneTheme.opaque ? 1 : 0.75
+                  const edgeColor = selected ? (isPresentation ? '#0f172a' : '#f8fafc') : overlapHit ? '#f59e0b' : sceneTheme.edgeColor
+                  const edgeOpacity = selected || overlapHit ? 1 : sceneTheme.edgeOpacity
+                  const showLabel = isPresentation ? selected : (selected || overlapHit)
+                  const roofColor = isPresentation
+                    ? (roofPreset === 'terrace' ? MAQUETTE_MATERIALS.terrace : MAQUETTE_MATERIALS.roofTile)
+                    : roofPreset === 'terrace'
+                      ? '#cbd5e1'
+                      : roofPresetConfig?.roof_color || (roofPreset === 'lean_to' ? '#f59e0b' : '#dc2626')
+                  const selectBlock = (e: any) => { e.stopPropagation(); setSelectedBlockId(b.id) }
+                  const bodyColor = overlapHit ? '#fbbf24' : color
+                  const emissive = selected ? (roofOnly ? roofColor : color) : overlapHit ? '#f59e0b' : undefined
+                  const emissiveIntensity = selected ? (isPresentation ? 0.12 : 0.22) : overlapHit ? 0.12 : 0
+                  const wallMat = { color: bodyColor, opacity: bodyOpacity, emissive, emissiveIntensity, roughness: isPresentation ? 0.9 : 0.78 }
+                  const openingColors = isPresentation
+                    ? { glass: MAQUETTE_MATERIALS.glass, door: MAQUETTE_MATERIALS.door, vent: MAQUETTE_MATERIALS.vent }
+                    : { glass: '#7dd3fc', door: '#1d4ed8', vent: '#cbd5e1' }
+                  const faceOpenings = (asShell || asWallSlab) ? openingVisuals.map((v) => visualToFaceOpening(v, bodyHeight)) : []
+                  const roofMat = { color: roofColor, opacity: roofOpacity, emissive: selected ? roofColor : undefined, emissiveIntensity: selected ? 0.18 : 0 }
+                  const parapetMat = { color: isPresentation ? MAQUETTE_COLORS.wall : '#e2e8f0', opacity: roofOpacity }
+                  const showRoomLabel = asShell && showRoomLabels && !selected
                   return (
                     <group key={b.id}>
-                      <mesh
-                        position={[x + length / 2, y + bodyHeight / 2, z + width / 2]}
-                        castShadow
-                        receiveShadow
-                        onClick={(e) => { e.stopPropagation(); setSelectedBlockId(b.id) }}
-                      >
-                        <boxGeometry args={[length, bodyHeight, width]} />
-                        <meshStandardMaterial
-                          color={overlapHit ? '#fbbf24' : color}
-                          transparent
-                          opacity={bodyOpacity}
-                          emissive={selected ? new THREE.Color(color) : overlapHit ? new THREE.Color('#f59e0b') : new THREE.Color('#000000')}
-                          emissiveIntensity={selected ? (viewMode === 'presentation' ? 0.26 : 0.2) : overlapHit ? 0.12 : 0}
-                          roughness={viewMode === 'presentation' ? 0.58 : 0.72}
-                          metalness={0.04}
+                      {!roofOnly && (
+                        asShell ? (
+                          <group position={[x + length / 2, y, z + width / 2]}>
+                            <RoomShell
+                              length={length}
+                              width={width}
+                              height={bodyHeight}
+                              openings={faceOpenings}
+                              wall={wallMat}
+                              floor={{ ...wallMat, color: isPresentation ? '#e7e1d6' : bodyColor }}
+                              colors={openingColors}
+                              onClick={selectBlock}
+                            />
+                          </group>
+                        ) : asWallSlab ? (
+                          <group position={[x + length / 2, y, z + width / 2]}>
+                            <WallSlab length={length} width={width} height={bodyHeight} openings={faceOpenings} wall={wallMat} colors={openingColors} onClick={selectBlock} />
+                          </group>
+                        ) : (
+                          <mesh
+                            position={[x + length / 2, y + bodyHeight / 2, z + width / 2]}
+                            castShadow={!hollowBody}
+                            receiveShadow
+                            onClick={selectBlock}
+                          >
+                            <boxGeometry args={[length, bodyHeight, width]} />
+                            <meshStandardMaterial
+                              color={bodyColor}
+                              transparent={bodyTransparent}
+                              opacity={bodyOpacity}
+                              depthWrite={!bodyTransparent}
+                              emissive={emissive || '#000000'}
+                              emissiveIntensity={emissiveIntensity}
+                              roughness={isPresentation ? 0.9 : 0.78}
+                              metalness={0}
+                            />
+                          </mesh>
+                        )
+                      )}
+                      {!roofOnly && (
+                        <BoxEdges
+                          size={[length, bodyHeight, width]}
+                          position={[x + length / 2, y + bodyHeight / 2, z + width / 2]}
+                          color={edgeColor}
+                          opacity={asShell && !selected && !overlapHit ? edgeOpacity * 0.6 : edgeOpacity}
                         />
-                      </mesh>
-                      <lineSegments position={[x + length / 2, y + bodyHeight / 2, z + width / 2]}>
-                        <edgesGeometry args={[new THREE.BoxGeometry(length, bodyHeight, width)]} />
-                        <lineBasicMaterial color={selected ? '#f8fafc' : overlapHit ? '#f59e0b' : viewMode === 'presentation' ? '#162033' : '#0f172a'} transparent opacity={selected ? 0.95 : viewMode === 'xray' ? 0.3 : 0.55} />
-                      </lineSegments>
-                      {roofPreset === 'terrace' && (
-                        <mesh
-                          position={[x + length / 2, y + height - 0.05, z + width / 2]}
-                          castShadow
-                          receiveShadow
-                          onClick={(e) => { e.stopPropagation(); setSelectedBlockId(b.id) }}
-                        >
-                          <boxGeometry args={[length, 0.1, width]} />
-                          <meshStandardMaterial color="#cbd5e1" transparent opacity={roofOpacity} />
-                        </mesh>
                       )}
-                      {roofPreset === 'lean_to' && roofHeight > 0 && (
-                        <mesh
-                          position={[x + length / 2, y + bodyHeight + roofHeight / 2, z + width / 2]}
-                          rotation={[0, 0, -0.18]}
-                          castShadow
-                          receiveShadow
-                          onClick={(e) => { e.stopPropagation(); setSelectedBlockId(b.id) }}
-                        >
-                          <boxGeometry args={[length, roofHeight, width]} />
-                          <meshStandardMaterial color={roofPresetConfig?.roof_color || '#f59e0b'} transparent opacity={roofOpacity} />
-                        </mesh>
+                      {roofHeight > 0 && SHAPED_ROOF_PRESETS.has(roofPreset) && (
+                        <group position={[x + length / 2, y + bodyHeight, z + width / 2]}>
+                          <RoofMesh preset={roofPreset} length={length} width={width} height={roofHeight} roof={roofMat} parapet={parapetMat} onClick={selectBlock} />
+                        </group>
                       )}
-                      {roofPreset === 'thai_basic' && roofHeight > 0 && (
-                        <mesh
-                          position={[x + length / 2, y + bodyHeight + roofHeight / 2, z + width / 2]}
-                          rotation={[0, Math.PI / 4, 0]}
-                          castShadow
-                          receiveShadow
-                          onClick={(e) => { e.stopPropagation(); setSelectedBlockId(b.id) }}
-                        >
-                          <coneGeometry args={[Math.max(length, width) * 0.55, roofHeight, 4]} />
-                          <meshStandardMaterial color={roofPresetConfig?.roof_color || '#dc2626'} transparent opacity={roofOpacity} />
-                        </mesh>
+                      {roofOnly && selected && (
+                        <BoxEdges size={[length, height, width]} position={pos} color={edgeColor} opacity={0.6} />
                       )}
-                      {openingVisuals.map((opening, idx) => (
-                        <mesh
-                          key={`${b.id}-opening-${idx}`}
-                          position={[x + length / 2 + opening.x, y + bodyHeight / 2 + opening.y, z + width / 2 + opening.z]}
-                          rotation={[0, opening.rotateY || 0, 0]}
-                          onClick={(e) => { e.stopPropagation(); setSelectedBlockId(b.id) }}
-                        >
-                          <planeGeometry args={[opening.w, opening.h]} />
-                          <meshStandardMaterial color={opening.color} transparent opacity={openingOpacity} side={THREE.DoubleSide} />
-                        </mesh>
-                      ))}
+                      {!asShell && !asWallSlab && openingVisuals.map((opening, idx) => {
+                        const isDoor = opening.kind === 'door'
+                        const isVent = opening.kind === 'vent'
+                        const openingColor = isPresentation
+                          ? (isDoor ? MAQUETTE_MATERIALS.door : isVent ? MAQUETTE_MATERIALS.vent : MAQUETTE_MATERIALS.glass)
+                          : opening.color
+                        const isGlass = !isDoor && !isVent
+                        return (
+                          <mesh
+                            key={`${b.id}-opening-${idx}`}
+                            position={[x + length / 2 + opening.x, y + bodyHeight / 2 + opening.y, z + width / 2 + opening.z]}
+                            rotation={[0, opening.rotateY || 0, 0]}
+                            onClick={selectBlock}
+                          >
+                            <planeGeometry args={[opening.w, opening.h]} />
+                            <meshStandardMaterial
+                              color={openingColor}
+                              transparent={openingOpacity < 1}
+                              opacity={openingOpacity}
+                              roughness={isGlass ? 0.15 : 0.7}
+                              metalness={isGlass ? 0.25 : 0}
+                              side={THREE.DoubleSide}
+                              polygonOffset
+                              polygonOffsetFactor={-2}
+                            />
+                          </mesh>
+                        )
+                      })}
                       {stairVisuals.map((step, idx) => (
                         <mesh
                           key={`${b.id}-stair-${idx}`}
                           position={[x + length / 2 + step.x, y + bodyHeight / 2 + step.y, z + width / 2 + step.z]}
-                          onClick={(e) => { e.stopPropagation(); setSelectedBlockId(b.id) }}
+                          castShadow
+                          receiveShadow
+                          onClick={selectBlock}
                         >
                           <boxGeometry args={[step.l, step.h, step.w]} />
-                          <meshStandardMaterial color="#e5e7eb" transparent opacity={selected ? 0.94 : viewMode === 'xray' ? 0.55 : 0.8} />
+                          <meshStandardMaterial
+                            color={isPresentation ? MAQUETTE_MATERIALS.stair : '#e5e7eb'}
+                            transparent={viewMode === 'xray'}
+                            opacity={viewMode === 'xray' ? 0.55 : 1}
+                            roughness={0.85}
+                          />
                         </mesh>
                       ))}
-                      {selected && !locked && (
+                      {selected && !locked && explodeGap === 0 && (
                         <TransformControls
                           mode={mode}
                           position={pos}
@@ -1945,7 +2010,9 @@ export default function AssemblyDesigner3DPage() {
                               const nx = obj.position.x - length / 2
                               const ny = obj.position.y - height / 2
                               const nz = obj.position.z - width / 2
-                              updateDraft(b.id, { x_m: Number(nx.toFixed(2)), y_m: Number(ny.toFixed(2)), z_m: Number(nz.toFixed(2)) }, { history: false })
+                              // Keo len/xuong = doi z_m (lech cao do so voi san tang), ngang = mat bang x_m / y_m
+                              const coords = worldToDataCoords(b, { x: nx, y: ny, z: nz }, { length, width, height }, levelInfo)
+                              updateDraft(b.id, { x_m: Number(coords.x_m.toFixed(2)), y_m: Number(coords.y_m.toFixed(2)), z_m: Number(coords.z_m.toFixed(2)) }, { history: false })
                             } else if (mode === 'scale') {
                               const sx = Math.max(0.2, obj.scale.x)
                               const sy = Math.max(0.2, obj.scale.y)
@@ -1976,12 +2043,101 @@ export default function AssemblyDesigner3DPage() {
                           </div>
                         </Html>
                       )}
+                      {showRoomLabel && (
+                        <Html position={[pos[0], y + Math.min(1.1, bodyHeight * 0.4), pos[2]]} center style={{ pointerEvents: 'none' }} zIndexRange={[10, 0]}>
+                          <div style={{ fontSize: 10.5, lineHeight: 1.25, textAlign: 'center', color: isPresentation ? '#1e293b' : '#f1f5f9', background: isPresentation ? 'rgba(255,255,255,.82)' : 'rgba(15,23,42,.72)', border: isPresentation ? '1px solid #e2e8f0' : '1px solid rgba(148,163,184,.3)', padding: '2px 6px', borderRadius: 6, whiteSpace: 'nowrap' }}>
+                            <div style={{ fontWeight: 700 }}>{b.block_name || b.component_type}</div>
+                            <div style={{ opacity: 0.75 }}>{Number((length * width).toFixed(1))} m²</div>
+                          </div>
+                        </Html>
+                      )}
+                      {selected && showDimensions && (
+                        <DimensionLines x={x} y={y} z={z} length={length} width={width} height={height} color={isPresentation ? '#0ea5e9' : '#38bdf8'} />
+                      )}
                     </group>
                   )
                 })}
-                <OrbitControls makeDefault />
+                <OrbitControls makeDefault enableDamping dampingFactor={0.12} maxPolarAngle={Math.PI / 2 - 0.02} />
               </Suspense>
             </Canvas>
+            <div style={{ position: 'absolute', top: 10, left: 10, display: 'flex', gap: 4, padding: 4, borderRadius: 10, background: viewMode === 'presentation' ? 'rgba(255,255,255,.85)' : 'rgba(15,23,42,.78)', border: viewMode === 'presentation' ? '1px solid #cbd5e1' : '1px solid rgba(148,163,184,.25)', backdropFilter: 'blur(6px)' }}>
+              {CAMERA_VIEW_OPTIONS.map((option) => {
+                const active = cameraView === option.value
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => { setCameraView(option.value); setCameraFitNonce((v) => v + 1) }}
+                    style={{ fontSize: 11, padding: '5px 9px', borderRadius: 7, border: 'none', cursor: 'pointer', fontWeight: active ? 700 : 500, background: active ? '#3b82f6' : 'transparent', color: active ? '#fff' : viewMode === 'presentation' ? '#334155' : '#cbd5e1' }}
+                  >
+                    {option.label}
+                  </button>
+                )
+              })}
+              <button
+                type="button"
+                title="Canh vừa khung mô hình (giữ góc nhìn hiện tại)"
+                onClick={() => setCameraFitNonce((v) => v + 1)}
+                style={{ fontSize: 11, padding: '5px 9px', borderRadius: 7, border: 'none', cursor: 'pointer', background: 'transparent', color: viewMode === 'presentation' ? '#334155' : '#cbd5e1' }}
+              >
+                ⤢ Vừa khung
+              </button>
+            </div>
+            {assemblyCoordSystem === 'legacy' && (
+              <div style={{ position: 'absolute', top: 10, right: 10, maxWidth: 340, padding: '8px 12px', borderRadius: 10, background: 'rgba(120,53,15,.92)', border: '1px solid rgba(245,158,11,.6)', color: '#fef3c7', fontSize: 11, lineHeight: 1.45 }}>
+                Phương án này lưu theo quy ước tọa độ cũ (y_m = cao độ). Đã tự chuyển sang mặt bằng để hiển thị.
+                Bấm <b>Lưu tất cả</b> để ghi lại theo quy ước mới.
+              </div>
+            )}
+            {viewMode === 'solid' && spaceLegend.length > 0 && (
+              <div style={{ position: 'absolute', left: 10, bottom: 10, display: 'flex', flexWrap: 'wrap', gap: '4px 10px', maxWidth: 'calc(100% - 280px)', padding: '6px 10px', borderRadius: 10, background: 'rgba(15,23,42,.78)', border: '1px solid rgba(148,163,184,.25)', fontSize: 11, color: '#e2e8f0', pointerEvents: 'none' }}>
+                {spaceLegend.map(([key, item]) => (
+                  <span key={key} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <span style={{ width: 10, height: 10, borderRadius: 3, background: item.color, display: 'inline-block' }} />
+                    {item.label}
+                  </span>
+                ))}
+              </div>
+            )}
+            {(() => {
+              const light = viewMode === 'presentation'
+              const fg = light ? '#334155' : '#cbd5e1'
+              const chip = (active: boolean) => ({ fontSize: 11, padding: '4px 8px', borderRadius: 7, border: 'none', cursor: 'pointer', fontWeight: active ? 700 : 500, background: active ? '#3b82f6' : 'transparent', color: active ? '#fff' : fg })
+              return (
+                <div style={{ position: 'absolute', right: 10, bottom: 10, display: 'grid', gap: 6, padding: '8px 10px', borderRadius: 10, minWidth: 230, background: light ? 'rgba(255,255,255,.88)' : 'rgba(15,23,42,.8)', border: light ? '1px solid #cbd5e1' : '1px solid rgba(148,163,184,.25)', backdropFilter: 'blur(6px)', fontSize: 11, color: fg }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <span style={{ width: 62 }}>Khối phòng</span>
+                    <button type="button" style={chip(!shellMode)} onClick={() => setShellOverride('box')}>Hộp khối</button>
+                    <button type="button" style={chip(shellMode)} onClick={() => setShellOverride('shell')}>Vỏ tường</button>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span style={{ width: 62 }}>Cắt tại</span>
+                    <select
+                      value={String(cutLevel)}
+                      onChange={(e) => setCutLevel(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+                      style={{ flex: 1, fontSize: 11, padding: '3px 6px', borderRadius: 6, border: light ? '1px solid #cbd5e1' : '1px solid rgba(148,163,184,.35)', background: light ? '#fff' : 'rgba(30,41,59,.9)', color: fg }}
+                    >
+                      <option value="all">Toàn bộ công trình</option>
+                      {levels.map((lv) => <option key={lv} value={lv}>Tầng {lv} (bỏ mái/trần)</option>)}
+                    </select>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }} title="Tách các tầng ra theo chiều đứng để nhìn bố trí từng tầng. Khi đang tách sẽ tạm ẩn tay kéo di chuyển.">
+                    <span style={{ width: 62 }}>Tách tầng</span>
+                    <input type="range" min={0} max={6} step={0.5} value={explodeGap} onChange={(e) => setExplodeGap(Number(e.target.value))} style={{ flex: 1 }} />
+                    <span style={{ width: 30, textAlign: 'right' }}>{explodeGap}m</span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={showRoomLabels} onChange={(e) => setShowRoomLabels(e.target.checked)} /> Tên phòng
+                    </label>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={showDimensions} onChange={(e) => setShowDimensions(e.target.checked)} /> Kích thước
+                    </label>
+                  </div>
+                </div>
+              )
+            })()}
+            </>
           )}
         </div>
 
@@ -2137,6 +2293,11 @@ export default function AssemblyDesigner3DPage() {
                 <button className="btn-primary" onClick={stackSelectedBlockOnTop3D} disabled={!stackTargetPlaced || isBlockLocked(selectedBlock)}>
                   Dat de len
                 </button>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6, fontSize: 10, color: 'var(--text4)' }}>
+                <span>x_m · ngang mặt tiền</span>
+                <span>y_m · sâu vào trong</span>
+                <span>z_m · lệch cao độ</span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
                 <input

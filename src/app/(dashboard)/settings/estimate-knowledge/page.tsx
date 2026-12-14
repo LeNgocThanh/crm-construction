@@ -14,28 +14,6 @@ type Material = {
   is_active: boolean
 }
 
-type RecipeItem = {
-  id: string
-  material_key: string
-  material_name?: string | null
-  ratio_percent?: number | null
-  quantity_per_m2?: number | null
-  waste_factor?: number | null
-  note?: string | null
-  sort_order: number
-}
-
-type Recipe = {
-  id: string
-  recipe_key: string
-  recipe_name: string
-  house_type?: string | null
-  style?: string | null
-  level?: string | null
-  is_active: boolean
-  items: RecipeItem[]
-}
-
 type Taxonomy = {
   id: string
   kind: 'house_type' | 'style' | 'level' | 'supplier' | 'foundation_type' | 'item_unit'
@@ -59,13 +37,11 @@ type RegionOption = {
 export default function EstimateKnowledgePage() {
   const searchParams = useSearchParams()
   const [materials, setMaterials] = useState<Material[]>([])
-  const [recipes, setRecipes] = useState<Recipe[]>([])
   const [taxonomies, setTaxonomies] = useState<Taxonomy[]>([])
   const [regionOptions, setRegionOptions] = useState<RegionOption[]>([{ code: 'ALL', name: 'ALL - Toan quoc' }])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [toast, setToast] = useState('')
-  const [selectedRecipeId, setSelectedRecipeId] = useState('')
 
   const [newMaterial, setNewMaterial] = useState({
     material_key: '',
@@ -77,23 +53,6 @@ export default function EstimateKnowledgePage() {
     source_note: '',
   })
 
-  const [newRecipe, setNewRecipe] = useState({
-    recipe_key: '',
-    recipe_name: '',
-    house_type: '',
-    style: '',
-    level: '',
-  })
-
-  const [newItem, setNewItem] = useState({
-    material_key: '',
-    material_name: '',
-    ratio_percent: '',
-    quantity_per_m2: '',
-    waste_factor: '',
-    note: '',
-    sort_order: '',
-  })
   const prefillRegion = useMemo(() => String(searchParams.get('region') || 'ALL'), [searchParams])
   const prefillMissingItems = useMemo(() => {
     const raw = searchParams.get('missing_items')
@@ -113,23 +72,6 @@ export default function EstimateKnowledgePage() {
     }
   }, [searchParams])
 
-  const selectedRecipe = useMemo(
-    () => recipes.find((r) => r.id === selectedRecipeId) || null,
-    [recipes, selectedRecipeId]
-  )
-  const activeMaterials = useMemo(
-    () => materials.filter((m) => m.is_active),
-    [materials]
-  )
-  const houseTypeOptions = useMemo(() => {
-    return taxonomies.filter((x) => x.kind === 'house_type' && x.is_active)
-  }, [taxonomies])
-  const styleOptions = useMemo(() => {
-    return taxonomies.filter((x) => x.kind === 'style' && x.is_active)
-  }, [taxonomies])
-  const levelOptions = useMemo(() => {
-    return taxonomies.filter((x) => x.kind === 'level' && x.is_active)
-  }, [taxonomies])
   const unitOptions = useMemo(() => {
     return taxonomies
       .filter((x) => x.kind === 'item_unit')
@@ -153,37 +95,25 @@ export default function EstimateKnowledgePage() {
     if (regionOptions.some((x) => x.code === code)) return regionOptions
     return [{ code, name: 'Custom' }, ...regionOptions]
   }
-  const selectedRecipeMaterialKeys = useMemo(() => {
-    if (!selectedRecipe) return new Set<string>()
-    return new Set(selectedRecipe.items.map((x) => x.material_key))
-  }, [selectedRecipe])
-  const hasRatioInput = newItem.ratio_percent.trim() !== ''
-  const hasQtyInput = newItem.quantity_per_m2.trim() !== ''
-
   async function loadAll() {
     setLoading(true)
-    const [mRes, rRes, tRes, gRes] = await Promise.all([
+    const [mRes, tRes, gRes] = await Promise.all([
       fetch('/api/settings/estimate/materials'),
-      fetch('/api/settings/estimate/recipes'),
       fetch('/api/settings/estimate/taxonomies?active_only=false'),
       fetch('/api/settings/regions?active_only=true&level=province&limit=500'),
     ])
     const mJson = await mRes.json()
-    const rJson = await rRes.json()
     const tJson = await tRes.json()
     const gJson = await gRes.json().catch(() => ({}))
     const mats = mJson.data || []
-    const recs = rJson.data || []
     const txs = tJson.data || []
     const regions = Array.isArray(gJson.data) ? gJson.data : []
     setMaterials(mats)
-    setRecipes(recs)
     setTaxonomies(txs)
     setRegionOptions([
       { code: 'ALL', name: 'ALL - Toan quoc' },
       ...regions.map((x: any) => ({ code: String(x.code || ''), name: String(x.name || x.code || '') })).filter((x: RegionOption) => x.code),
     ])
-    if (!selectedRecipeId && recs.length) setSelectedRecipeId(recs[0].id)
     setLoading(false)
   }
 
@@ -271,119 +201,15 @@ export default function EstimateKnowledgePage() {
     showToast('Đã xóa vật tư')
   }
 
-  async function createRecipe() {
-    if (!newRecipe.recipe_key || !newRecipe.recipe_name) {
-      showToast('Thiếu recipe_key hoặc recipe_name')
-      return
-    }
-    const res = await fetch('/api/settings/estimate/recipes', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(newRecipe),
-    })
-    if (!res.ok) {
-      const j = await res.json()
-      showToast(`Lỗi: ${j.error || 'Không thể tạo recipe'}`)
-      return
-    }
-    const j = await res.json()
-    setSelectedRecipeId(j.data.id)
-    setNewRecipe({ recipe_key: '', recipe_name: '', house_type: '', style: '', level: '' })
-    await loadAll()
-    showToast('Đã tạo recipe')
-  }
-
-  async function patchRecipe(id: string, patch: any) {
-    const res = await fetch(`/api/settings/estimate/recipes/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    })
-    if (!res.ok) {
-      const j = await res.json()
-      showToast(`Lỗi: ${j.error || 'Không thể cập nhật recipe'}`)
-      return
-    }
-    await loadAll()
-    showToast('Đã cập nhật recipe')
-  }
-
-  async function removeRecipe(id: string) {
-    if (!confirm('Xóa recipe này và toàn bộ item?')) return
-    await fetch(`/api/settings/estimate/recipes/${id}`, { method: 'DELETE' })
-    setSelectedRecipeId('')
-    await loadAll()
-    showToast('Đã xóa recipe')
-  }
-
-  async function createRecipeItem() {
-    if (!selectedRecipe) return
-    if (!newItem.material_key) {
-      showToast('Thiếu material_key')
-      return
-    }
-    if (selectedRecipeMaterialKeys.has(newItem.material_key)) {
-      showToast('Vật tư này đã tồn tại trong recipe')
-      return
-    }
-    if (hasRatioInput === hasQtyInput) {
-      showToast('chỉ nhập 1 trong 2: % ratio hoac qty/m2')
-      return
-    }
-    const pickedMaterial = materials.find((m) => m.material_key === newItem.material_key)
-    const res = await fetch(`/api/settings/estimate/recipes/${selectedRecipe.id}/items`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ...newItem,
-        material_name: newItem.material_name || pickedMaterial?.material_name || null,
-        ratio_percent: newItem.ratio_percent ? Number(newItem.ratio_percent) : null,
-        quantity_per_m2: newItem.quantity_per_m2 ? Number(newItem.quantity_per_m2) : null,
-        waste_factor: newItem.waste_factor ? Number(newItem.waste_factor) : null,
-        sort_order: newItem.sort_order ? Number(newItem.sort_order) : 0,
-      }),
-    })
-    if (!res.ok) {
-      const j = await res.json()
-      showToast(`Lỗi: ${j.error || 'Không thể thêm item'}`)
-      return
-    }
-    setNewItem({ material_key: '', material_name: '', ratio_percent: '', quantity_per_m2: '', waste_factor: '', note: '', sort_order: '' })
-    await loadAll()
-    showToast('Đã thêm item công thức')
-  }
-
-  async function patchRecipeItem(itemId: string, patch: any) {
-    const res = await fetch(`/api/settings/estimate/recipe-items/${itemId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    })
-    if (!res.ok) {
-      const j = await res.json()
-      showToast(`Lỗi: ${j.error || 'Không thể cập nhật item'}`)
-      return
-    }
-    await loadAll()
-    showToast('Đã cập nhật item')
-  }
-
-  async function removeRecipeItem(itemId: string) {
-    if (!confirm('Xóa item công thức này?')) return
-    await fetch(`/api/settings/estimate/recipe-items/${itemId}`, { method: 'DELETE' })
-    await loadAll()
-    showToast('Đã xóa item')
-  }
-
   return (
     <div className="fade-up">
       <div style={{ marginBottom: 18 }}>
         <div style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: 10, letterSpacing: 2, color: 'var(--text4)', marginBottom: 4 }}>
-          ESTIMATION KNOWLEDGE
+          ESTIMATION PRICES
         </div>
-        <h1 style={{ fontSize: 22, fontWeight: 800, color: 'var(--text)', marginBottom: 6 }}>Quản lý nguồn dữ liệu khái toán</h1>
+        <h1 style={{ fontSize: 22, fontWeight: 800, color: 'var(--text)', marginBottom: 6 }}>Bảng giá vật tư dự toán</h1>
         <div style={{ fontSize: 13, color: 'var(--text3)' }}>
-          Nhập giá vật tư và công thức tỷ lệ theo loại nhà.
+          Đơn giá vật tư theo vùng và nhà cung cấp, dùng cho engine dự toán (mã vật tư = item_code trong thư viện định mức).
         </div>
       </div>
 
@@ -418,7 +244,7 @@ export default function EstimateKnowledgePage() {
           <span className="spinner" style={{ width: 28, height: 28 }} />
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 14 }}>
           <div className="card" style={{ padding: 14 }}>
             <div style={{ fontSize: 11, letterSpacing: 1.4, color: 'var(--text4)', fontWeight: 700, marginBottom: 10 }}>GIÁ VẬT TƯ</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr 0.8fr 0.8fr 1fr 1fr 0.8fr', gap: 8, marginBottom: 10, alignItems: 'end' }}>
@@ -527,148 +353,6 @@ export default function EstimateKnowledgePage() {
                 </div>
               ))}
             </div>
-          </div>
-
-          <div className="card" style={{ padding: 14 }}>
-            <div style={{ fontSize: 11, letterSpacing: 1.4, color: 'var(--text4)', fontWeight: 700, marginBottom: 10 }}>RECIPE KHÁI TOÁN</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr 1fr 1fr 1fr auto', gap: 8, marginBottom: 10 }}>
-              <input className="input" placeholder="recipe_key" value={newRecipe.recipe_key} onChange={(e) => setNewRecipe((p) => ({ ...p, recipe_key: e.target.value }))} />
-              <input className="input" placeholder="recipe_name" value={newRecipe.recipe_name} onChange={(e) => setNewRecipe((p) => ({ ...p, recipe_name: e.target.value }))} />
-              <select className="select" value={newRecipe.house_type} onChange={(e) => setNewRecipe((p) => ({ ...p, house_type: e.target.value }))}>
-                <option value="">house_type...</option>
-                {houseTypeOptions.map((opt) => (
-                  <option key={opt.id} value={opt.value}>{opt.name}</option>
-                ))}
-              </select>
-              <select className="select" value={newRecipe.style} onChange={(e) => setNewRecipe((p) => ({ ...p, style: e.target.value }))}>
-                <option value="">style...</option>
-                {styleOptions.map((opt) => (
-                  <option key={opt.id} value={opt.value}>{opt.name}</option>
-                ))}
-              </select>
-              <select className="select" value={newRecipe.level} onChange={(e) => setNewRecipe((p) => ({ ...p, level: e.target.value }))}>
-                <option value="">level...</option>
-                {levelOptions.map((opt) => (
-                  <option key={opt.id} value={opt.value}>{opt.name}</option>
-                ))}
-              </select>
-              <button className="btn-primary" style={{ fontSize: 12 }} onClick={createRecipe}>+ Tạo</button>
-            </div>
-            {(houseTypeOptions.length === 0 || styleOptions.length === 0 || levelOptions.length === 0) && (
-              <div style={{ fontSize: 12, color: 'var(--orange)', marginTop: -4, marginBottom: 8 }}>
-                Thiếu danh mục phân loại. <a href="/settings/estimate-taxonomies" style={{ color: 'var(--blue)' }}>Estimate Taxonomies</a> .
-              </div>
-            )}
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, marginBottom: 10 }}>
-              <select className="select" value={selectedRecipeId} onChange={(e) => setSelectedRecipeId(e.target.value)}>
-                <option value="">Chọn recipe...</option>
-                {recipes.map((r) => (
-                  <option key={r.id} value={r.id}>{r.recipe_name} ({r.recipe_key})</option>
-                ))}
-              </select>
-              {selectedRecipe && (
-                <>
-                  <button
-                    onClick={() => patchRecipe(selectedRecipe.id, { is_active: !selectedRecipe.is_active })}
-                    style={{ background: selectedRecipe.is_active ? 'rgba(34,197,94,.12)' : 'rgba(100,116,139,.12)', border: '1px solid var(--border2)', color: selectedRecipe.is_active ? 'var(--green)' : 'var(--text3)', borderRadius: 6, padding: '6px 10px', fontSize: 12, cursor: 'pointer' }}
-                  >
-                    {selectedRecipe.is_active ? 'Đang bật' : 'Đang tắt'}
-                  </button>
-                  <button onClick={() => removeRecipe(selectedRecipe.id)} style={{ background: 'rgba(239,68,68,.12)', border: '1px solid rgba(239,68,68,.25)', color: 'var(--red)', borderRadius: 6, padding: '6px 10px', fontSize: 12, cursor: 'pointer' }}>
-                    Xóa recipe
-                  </button>
-                </>
-              )}
-            </div>
-
-            {selectedRecipe ? (
-              <>
-                <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 0.8fr 0.8fr auto', gap: 8, marginBottom: 8 }}>
-                  <select
-                    className="select"
-                    value={newItem.material_key}
-                    onChange={(e) => {
-                      const nextKey = e.target.value
-                      const picked = activeMaterials.find((m) => m.material_key === nextKey) || null
-                      setNewItem((p) => ({
-                        ...p,
-                        material_key: nextKey,
-                        material_name: picked?.material_name || '',
-                      }))
-                    }}
-                  >
-                    <option value="">Chọn vật tư...</option>
-                    {activeMaterials.map((m) => (
-                      <option
-                        key={m.id}
-                        value={m.material_key}
-                        disabled={selectedRecipeMaterialKeys.has(m.material_key)}
-                      >
-                        {m.material_name} ({m.material_key}) - {m.unit}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    className="input"
-                    placeholder="% ratio"
-                    value={newItem.ratio_percent}
-                    disabled={hasQtyInput}
-                    onChange={(e) => setNewItem((p) => ({ ...p, ratio_percent: e.target.value, quantity_per_m2: '' }))}
-                  />
-                  <input
-                    className="input"
-                    placeholder="qty/m2"
-                    value={newItem.quantity_per_m2}
-                    disabled={hasRatioInput}
-                    onChange={(e) => setNewItem((p) => ({ ...p, quantity_per_m2: e.target.value, ratio_percent: '' }))}
-                  />
-                  <button className="btn-primary" style={{ fontSize: 12 }} onClick={createRecipeItem}>+ Item</button>
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: -2, marginBottom: 8 }}>
-                  Mọi vật tư chỉ được nhập 1 lần trong 1 recipe. Chỉ nhập 1 trong 2 trường: <strong>% ratio</strong> hoac <strong>qty/m2</strong>.
-                </div>
-
-                <div style={{ maxHeight: 330, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
-                  {selectedRecipe.items.map((it) => (
-                    <div key={it.id} style={{ display: 'grid', gridTemplateColumns: '1fr 1.1fr 0.7fr 0.7fr auto', gap: 8, alignItems: 'center', padding: '8px 10px', borderBottom: '1px solid var(--border)' }}>
-                      <div style={{ fontSize: 12, color: 'var(--blue)', fontFamily: "'JetBrains Mono',monospace" }}>{it.material_key}</div>
-                      <div style={{ fontSize: 12, color: 'var(--text)' }}>{it.material_name || '-'}</div>
-                      <div style={{ fontSize: 12, color: 'var(--orange)' }}>{it.ratio_percent != null ? `${it.ratio_percent}%` : '-'}</div>
-                      <div style={{ fontSize: 12, color: 'var(--text3)' }}>{it.quantity_per_m2 != null ? it.quantity_per_m2 : '-'}</div>
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <button
-                          onClick={() => {
-                            const ratio = prompt('ratio_percent (%)', it.ratio_percent != null ? String(it.ratio_percent) : '')
-                            const qty = prompt('quantity_per_m2', it.quantity_per_m2 != null ? String(it.quantity_per_m2) : '')
-                            const nextRatio = ratio === null ? it.ratio_percent : (ratio.trim() ? Number(ratio) : null)
-                            const nextQty = qty === null ? it.quantity_per_m2 : (qty.trim() ? Number(qty) : null)
-                            if ((nextRatio == null && nextQty == null) || (nextRatio != null && nextQty != null)) {
-                              showToast('Item phải có đúng 1 trong 2: ratio_percent hoac quantity_per_m2')
-                              return
-                            }
-                            patchRecipeItem(it.id, {
-                              ratio_percent: nextRatio,
-                              quantity_per_m2: nextQty,
-                            })
-                          }}
-                          style={{ background: 'var(--surface2)', border: '1px solid var(--border2)', color: 'var(--text3)', borderRadius: 6, padding: '3px 8px', fontSize: 11, cursor: 'pointer' }}
-                        >
-                          Sửa
-                        </button>
-                        <button onClick={() => removeRecipeItem(it.id)} style={{ background: 'rgba(239,68,68,.12)', border: '1px solid rgba(239,68,68,.25)', color: 'var(--red)', borderRadius: 6, padding: '3px 8px', fontSize: 11, cursor: 'pointer' }}>
-                          Xóa
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <div style={{ padding: 20, textAlign: 'center', color: 'var(--text3)', fontSize: 12 }}>
-                Chọn recipe để quản lý tỷ lệ vật tư.
-              </div>
-            )}
           </div>
         </div>
       )}

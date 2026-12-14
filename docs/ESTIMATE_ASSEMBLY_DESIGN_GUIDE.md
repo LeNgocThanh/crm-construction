@@ -70,7 +70,7 @@ Nguyen tac hien tai:
   - Dry-run truoc, sau do Apply + auto preview
 
 ## 7) Quy uoc du lieu block
-- Vi tri: `x_m`, `y_m`, `z_m`
+- Vi tri: `x_m`, `y_m` (mat bang), `z_m` (lech cao do so voi san tang), `coord_system = 'plan'` - chi tiet xem `ESTIMATE_BLOCK_PARAMETERS_GUIDE.md` muc 2.2
 - Kich thuoc: `length_m`, `width_m`, `height_m`
 - Tang: `level_index`
 - Nhom block: `component_type`
@@ -80,6 +80,9 @@ Nguyen tac hien tai:
 
 ## 8) 2D/3D hien tai
 ### Designer 2D
+- La MAT BANG theo tung tang: mat tien o canh duoi, tang ben duoi ve net dut de canh.
+- Cua / cua so / o thoang ve thanh vach tren canh tuong theo `face`.
+- Phong / thang / tum to mau theo `space_type`.
 - Luu block hoac Luu tat ca.
 - Zoom: `-`, `+`, `1x`, `Ctrl + wheel`.
 - Hien overlap va list block de focus.
@@ -101,7 +104,14 @@ Nguyen tac hien tai:
   - khong dung lai cache cu de tranh lech du lieu
 
 ### Designer 3D
-- Move/Scale + nhap tay `x_m/y_m/z_m` + size.
+- Move/Scale + nhap tay `x_m/y_m/z_m` + size. Cao do tang tu tinh, keo len/xuong chi doi `z_m`.
+- Goc nhin nhanh: Phoi canh / Mat tien / Mat ben / Mat bang, tu canh vua khung.
+- Che do hien thi: Solid (mau theo cong nang), X-ray, Presentation (mo hinh trang nen sang).
+- Khoi phong: `Hop khoi` hoac `Vo tuong` (san + vach mong khoet dung cua/cua so, khong tran). Mac dinh Presentation = vo tuong.
+- Block `wall` co o mo: o che do vo tuong se khoet xuyen tuong.
+- Mai dung hinh: `thai_basic` = mai 4 mai, `lean_to` = mai don (cao phia sau), `terrace` = san + lan can. Block `roof/tum_roof` co preset nay ve mai chiem tron chieu cao block.
+- Cat tai tang N (an tang tren va mai/tran cua tang N), Tach tang (gian cac tang theo chieu dung; khi tach se tam an tay keo).
+- Ten phong + dien tich, duong kich thuoc Dai/Sau/Cao cho block dang chon.
 - Hien giao nhau AABB.
 - Co truc X/Y/Z + max axis.
 - Co Luu tat ca.

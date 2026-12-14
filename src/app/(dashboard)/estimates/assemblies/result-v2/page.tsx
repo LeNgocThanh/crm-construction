@@ -818,6 +818,8 @@ export default function AssemblyResultV2Page() {
   const [proposalTone] = useState<ProposalTone>('cost_priority')
   const [heatConfigRows, setHeatConfigRows] = useState<HeatConfigRow[]>([])
   const [proposalMenuOpen, setProposalMenuOpen] = useState(false)
+  const [savingQuote, setSavingQuote] = useState(false)
+  const [savedQuoteId, setSavedQuoteId] = useState('')
   const proposalMenuRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => { loadData() }, [])
@@ -885,6 +887,32 @@ export default function AssemblyResultV2Page() {
   function showToast(msg: string) {
     setToast(msg)
     setTimeout(() => setToast(''), 2200)
+  }
+
+  // Luu ket qua theo khoi thanh du toan (xem lai o /estimates/saved). Engine tinh lai tu block hien tai.
+  async function saveQuote() {
+    const assemblyId = String(ctx?.assembly?.id || '')
+    if (!assemblyId) {
+      showToast('Không xác định được phương án khối để lưu')
+      return
+    }
+    setSavingQuote(true)
+    try {
+      const r = await fetch(`/api/assemblies/${assemblyId}/estimate-preview`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...(ctx?.input_payload || {}), save: true, template_state: 'candidate' }),
+      })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j?.data?.id) {
+        showToast(j?.error || 'Không lưu được dự toán')
+        return
+      }
+      setSavedQuoteId(String(j.data.id))
+      showToast('Đã lưu dự toán (nháp)')
+    } finally {
+      setSavingQuote(false)
+    }
   }
 
   function setOverride(blockId: string, materialKey: string, supplierKey: string) {
@@ -1260,6 +1288,15 @@ export default function AssemblyResultV2Page() {
           </div>
           <h1 style={{ fontSize: 22, fontWeight: 800, color: 'var(--text)', marginBottom: 6 }}>Dự toán sơ bộ theo block</h1>
         </div>
+        {savedQuoteId ? (
+          <a href={`/estimates/result-v2/${savedQuoteId}`} className="btn btn-ghost" style={{ borderRadius: 10, padding: '10px 14px', textDecoration: 'none', color: 'var(--green)' }}>
+            ✓ Đã lưu · Mở dự toán
+          </a>
+        ) : (
+          <button className="btn-primary" onClick={saveQuote} disabled={savingQuote || !ctx} style={{ borderRadius: 10, padding: '10px 14px', cursor: 'pointer' }}>
+            {savingQuote ? 'Đang lưu...' : 'Lưu dự toán'}
+          </button>
+        )}
         <button className="btn btn-ghost" onClick={printProposal} style={{ borderRadius: 10, padding: '10px 14px', cursor: 'pointer' }}>
           In / xuất PDF sơ bộ
         </button>

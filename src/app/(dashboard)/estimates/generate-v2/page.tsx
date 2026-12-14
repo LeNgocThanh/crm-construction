@@ -65,7 +65,8 @@ export default function EstimateGenerateV2Page() {
   const [selectedContextProfile, setSelectedContextProfile] = useState('manual')
   const [updateCustomerSnapshotOnRun, setUpdateCustomerSnapshotOnRun] = useState(false)
   const [markAsStandard, setMarkAsStandard] = useState(false)
-  const [templateStateOnSave, setTemplateStateOnSave] = useState<'candidate' | 'validated_by_admin' | 'archived'>('validated_by_admin')
+  const [savedQuoteId, setSavedQuoteId] = useState('')
+  const [templateStateOnSave, setTemplateStateOnSave] = useState<'candidate' | 'validated_by_admin' | 'archived'>('candidate')
   const [templateApplyMode, setTemplateApplyMode] = useState<'auto' | 'standard_template' | 'nearest_template' | 'none'>('auto')
   const [prefillApplied, setPrefillApplied] = useState(false)
   const [templateGroups, setTemplateGroups] = useState<Array<{ key: string; label: string; items: any[]; total: number }>>([])
@@ -324,6 +325,7 @@ export default function EstimateGenerateV2Page() {
   async function generate() {
     setLoading(true)
     setResult(null)
+    setSavedQuoteId('')
     setMissingFields([])
     setSuggestedInputs({})
     setMissingDetails([])
@@ -435,6 +437,7 @@ export default function EstimateGenerateV2Page() {
 
     setResult(j.data)
     setTemplateGroups(buildTemplateGroups(Array.isArray(j.data?.items) ? j.data.items : []))
+    setSavedQuoteId(j.data?.id ? String(j.data.id) : '')
     showToast('Đã lưu dự toán sơ bộ')
   }
 
@@ -448,7 +451,7 @@ export default function EstimateGenerateV2Page() {
         'estimate_v2_preview_context',
         JSON.stringify({ result, payload: lastPayload })
       )
-      window.location.href = '/settings/result-v2'
+      window.location.href = '/estimates/result-v2'
     } catch {
       showToast('Không thể mở trang result-v2')
     }
@@ -606,8 +609,8 @@ export default function EstimateGenerateV2Page() {
 
           <Field label="Trạng thái mẫu khi lưu">
             <select className="select" value={templateStateOnSave} onChange={(e) => setTemplateStateOnSave(e.target.value as any)}>
-              <option value="validated_by_admin">Đã thẩm định</option>
-              <option value="candidate">Đề xuất</option>
+              <option value="candidate">Đề xuất (nháp, chưa dùng làm case)</option>
+              <option value="validated_by_admin">Đã thẩm định (dùng làm case tham khảo)</option>
               <option value="archived">Lưu trữ</option>
             </select>
           </Field>
@@ -628,8 +631,13 @@ export default function EstimateGenerateV2Page() {
               disabled={!result}
               style={{ minWidth: 180, background: 'rgba(59,130,246,.12)', border: '1px solid rgba(59,130,246,.35)', color: 'var(--blue)', borderRadius: 10, padding: '10px 14px', fontWeight: 700, cursor: !result ? 'not-allowed' : 'pointer', opacity: !result ? 0.6 : 1 }}
             >
-              Mở /settings/result-v2
+              Mở trang kết quả chi tiết
             </button>
+            {savedQuoteId ? (
+              <a href={`/estimates/result-v2/${savedQuoteId}`} style={{ alignSelf: 'center', fontSize: 12, color: 'var(--green)', fontWeight: 700 }}>
+                ✓ Đã lưu · Mở dự toán đã lưu
+              </a>
+            ) : null}
           </div>
         </div>
 

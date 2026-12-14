@@ -1,5 +1,6 @@
 import { sanitizeAssemblyBlockDimensions } from '@/lib/estimate/block-semantics'
 import { normalizeKey } from '@/lib/estimate/template-compat'
+import { computeAssemblyGeometry } from '@/lib/estimate/assembly-geometry'
 import {
   getInteriorPresetConfig,
   getOpeningPresetConfig,
@@ -41,52 +42,6 @@ function getSanitizedDims(block: any) {
     text(block?.component_type),
     block?.dimensions_json && typeof block.dimensions_json === 'object' ? block.dimensions_json : {}
   )
-}
-
-function calcWallMetricsByBlock(blocks: any[]) {
-  let wallSurfaceAreaTotal = 0
-  let wallLengthTotal = 0
-
-  for (const b of blocks || []) {
-    const comp = text(b?.component_type).toLowerCase()
-    if (comp !== 'wall') continue
-    const dims = getSanitizedDims(b)
-
-    const explicitArea = pickNum(dims, ['wall_area_m2'])
-    const explicitLength = pickNum(dims, ['wall_length_m'])
-    const height = pickNum(dims, ['height_m', 'floor_height_m', 'height']) || 0
-    const length = pickNum(dims, ['length_m', 'length', 'build_length_m']) || 0
-    const width = pickNum(dims, ['width_m', 'width', 'build_width_m']) || 0
-
-    let blockWallArea = 0
-    let blockWallLength = 0
-
-    if (explicitArea != null && explicitArea > 0) {
-      blockWallArea = explicitArea
-      if (explicitLength != null && explicitLength > 0) {
-        blockWallLength = explicitLength
-      } else if (height > 0) {
-        blockWallLength = explicitArea / height
-      }
-    } else {
-      if (explicitLength != null && explicitLength > 0) {
-        blockWallLength = explicitLength
-      } else if (length > 0 && width > 0) {
-        blockWallLength = 2 * (length + width)
-      }
-      if (blockWallLength > 0 && height > 0) {
-        blockWallArea = blockWallLength * height
-      }
-    }
-
-    if (blockWallArea > 0) wallSurfaceAreaTotal += blockWallArea
-    if (blockWallLength > 0) wallLengthTotal += blockWallLength
-  }
-
-  return {
-    wall_surface_area_total: wallSurfaceAreaTotal > 0 ? Number(wallSurfaceAreaTotal.toFixed(2)) : null,
-    wall_length_total: wallLengthTotal > 0 ? Number(wallLengthTotal.toFixed(2)) : null,
-  }
 }
 
 type OpeningPreview = {
@@ -238,14 +193,7 @@ export function buildAssemblyEstimateFacts(input: {
     )
   )
 
-  let bestLength = 0
-  let bestWidth = 0
-  let bestArea = 0
-  let floorAreaTotal = 0
-  let tumAreaTotal = 0
-  let floorHeight = 0
-  let maxLevelIndex = 0
-  const levelSet = new Set<number>()
+  const openingAreaByBlock = new Map<string, number>()
   let bedroomCount = 0
   let wcCount = 0
   let kitchenCount = 0
@@ -320,26 +268,7 @@ export function buildAssemblyEstimateFacts(input: {
     const openingPresetConfig = getOpeningPresetConfig(presetTaxonomies, openingPreset)
     const interiorPresetConfig = getInteriorPresetConfig(presetTaxonomies, interiorPreset)
 
-    if (localFloorHeight > floorHeight) floorHeight = localFloorHeight
-
-    if (l > 0 && w > 0 && area >= bestArea) {
-      bestArea = area
-      bestLength = l
-      bestWidth = w
-    }
-
-    if (comp === 'tum') {
-      tumAreaTotal += area
-    } else if (comp === 'foundation') {
-      if (!inferredFoundationType) inferredFoundationType = foundationType || ''
-    } else if (comp === 'slab') {
-      floorAreaTotal += area
-      levelSet.add(levelIndex)
-      if (levelIndex > maxLevelIndex) maxLevelIndex = levelIndex
-    } else if (comp === 'room' || comp === 'wall' || comp === 'column' || comp === 'ceiling' || comp === 'stair') {
-      levelSet.add(levelIndex)
-      if (levelIndex > maxLevelIndex) maxLevelIndex = levelIndex
-    }
+    if (comp === 'foundation' && !inferredFoundationType) inferredFoundationType = foundationType || ''
 
     if (comp === 'room') {
       const rt = text(spaceType).toLowerCase()
@@ -438,6 +367,7 @@ export function buildAssemblyEstimateFacts(input: {
       if (facadeRole && openingCount > 0) facadeRoleOpeningCounts[facadeRole] = (facadeRoleOpeningCounts[facadeRole] || 0) + openingCount
     }
 
+    if (blockOpeningArea > 0) openingAreaByBlock.set(String(b?.id || ''), blockOpeningArea)
     if (roofPreset && roofPreset !== 'flat') roofSpecialCountTotal += count
     if (stairPreset) stairBlockCountTotal += count
 
@@ -501,14 +431,42 @@ export function buildAssemblyEstimateFacts(input: {
     })
   }
 
-  const floors = levelSet.size > 0 ? levelSet.size : (maxLevelIndex + 1)
+  const geometry = computeAssemblyGeometry(
+    blocks.map((b: any) => ({ id: String(b?.id || ''), component_type: text(b?.component_type), level_index: Number(b?.level_index) || 0, dimensions_json: b?.dimensions_json })),
+    openingAreaByBlock,
+    windowAreaTotal
+  )
+  const floors = geometry.floors
+  const tumAreaTotal = geometry.tum_area_total_m2
   const tumCount = tumAreaTotal > 0 ? 1 : 0
-  const footprintArea = bestArea > 0 ? bestArea : (bestLength > 0 && bestWidth > 0 ? bestLength * bestWidth : 0)
-  const totalArea = floorAreaTotal > 0 ? (floorAreaTotal + tumAreaTotal) : (footprintArea > 0 ? footprintArea * Math.max(1, floors) + tumAreaTotal : 0)
+  const totalArea = geometry.floor_area_total_m2
 
-  const wallMetrics = calcWallMetricsByBlock(blocks)
-  if (wallMetrics.wall_surface_area_total != null) extraFacts.wall_surface_area_total = wallMetrics.wall_surface_area_total
-  if (wallMetrics.wall_length_total != null) extraFacts.wall_length_total = wallMetrics.wall_length_total
+  // So lieu do assembly tinh ra: engine giu nguyen (khong tinh lai bang cong thuc uoc luong)
+  extraFacts.main_floor_area_total = geometry.main_floor_area_total_m2
+  extraFacts.floor_area_without_tum = geometry.main_floor_area_total_m2
+  if (geometry.wall_masonry_gross_m2 > 0) {
+    extraFacts.gross_wall_area_total = geometry.wall_masonry_gross_m2
+    extraFacts.wall_surface_area_gross = geometry.wall_masonry_gross_m2
+    extraFacts.net_wall_area_total = geometry.wall_masonry_net_m2
+    extraFacts.wall_surface_area_total = geometry.wall_masonry_net_m2
+    extraFacts.wall_surface_area_net = geometry.wall_masonry_net_m2
+    extraFacts.wall_length_total = geometry.wall_length_total_m
+    extraFacts.wall_interior_finish_area = geometry.wall_interior_finish_net_m2
+    extraFacts.wall_exterior_finish_area = geometry.wall_exterior_finish_net_m2
+  }
+  extraFacts.tum_wall_area_gross = geometry.tum_wall_gross_m2
+  if (geometry.floors > 0) {
+    extraFacts.ground_floor_area = geometry.levels[0]?.footprint_area_m2 || geometry.footprint_area_m2
+    extraFacts.suspended_slab_area = geometry.suspended_slab_area_m2
+    extraFacts.roof_slab_area = geometry.roof_slab_area_m2
+    extraFacts.tum_roof_slab_area = tumAreaTotal
+    extraFacts.slab_area_total = geometry.slab_area_total_m2
+    extraFacts.ceiling_area_total = geometry.ceiling_area_total_m2
+  }
+  for (const lv of geometry.levels) {
+    extraFacts[`level_${lv.level_index}_floor_area`] = lv.footprint_area_m2
+    extraFacts[`level_${lv.level_index}_height_m`] = lv.height_m
+  }
   extraFacts.assembly_id = assembly.id
   extraFacts.assembly_name = assembly.name
   extraFacts.block_count = blocks.length
@@ -563,12 +521,15 @@ export function buildAssemblyEstimateFacts(input: {
 
   return {
     inferred_input: {
-      build_length_m: bestLength > 0 ? bestLength : null,
-      build_width_m: bestWidth > 0 ? bestWidth : null,
-      floor_height_m: floorHeight > 0 ? floorHeight : 3.6,
+      build_length_m: geometry.footprint_length_m > 0 ? geometry.footprint_length_m : null,
+      build_width_m: geometry.footprint_width_m > 0 ? geometry.footprint_width_m : null,
+      floor_height_m: geometry.floor_height_avg_m > 0 ? geometry.floor_height_avg_m : 3.6,
       floor_area_total: totalArea > 0 ? totalArea : null,
       floors: floors > 0 ? floors : null,
       tum_count: tumCount,
+      tum_area_mode: 'm2',
+      tum_area_m2: tumAreaTotal > 0 ? tumAreaTotal : null,
+      stair_void_area: geometry.stair_void_area_m2 > 0 ? geometry.stair_void_area_m2 : null,
       foundation_type: inferredFoundationType || null,
       bedroom_count: bedroomCount || null,
       wc_count: wcCount || null,
@@ -588,6 +549,7 @@ export function buildAssemblyEstimateFacts(input: {
       inferred_floors: floors,
       inferred_floor_area_total: totalArea,
       inferred_tum_area_total: tumAreaTotal,
+      geometry,
     },
   }
 }

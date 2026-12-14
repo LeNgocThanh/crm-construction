@@ -9,6 +9,8 @@ import 'konva/lib/shapes/Line'
 import { Circle, Layer, Line, Rect, Stage, Text } from 'react-konva/lib/ReactKonvaCore'
 import { getAssemblyComponentVisual } from '@/lib/estimate/block-visuals'
 import { buildPresetOptions, getOpeningPresetConfig } from '@/lib/estimate/preset-taxonomies'
+import { COORD_SYSTEM_PLAN, convertLegacyAssembly, detectAssemblyCoordSystem } from '@/lib/estimate/assembly-layout'
+import { getSpaceTypeColor, getSpaceTypeKey } from '@/components/estimate/three/scene-theme'
 
 type AssemblyRow = {
   id: string
@@ -62,6 +64,8 @@ type OpeningDraft = {
 type BlockDraft = {
   x_m?: number
   y_m?: number
+  /** lech cao do so voi san tang (m) */
+  z_m?: number
   length_m?: number
   height_m?: number
   wall_area_m2?: number
@@ -166,6 +170,8 @@ type Box = {
   label: string
   length_m: number
   height_m: number
+  /** chieu sau mat bang (m) = chieu cao hop tren canvas */
+  width_m: number
 }
 
 function overlapArea(a: Box, b: Box) {
@@ -389,14 +395,15 @@ function blockDims(block: Block, draft?: BlockDraft) {
   const dims = block.dimensions_json || {}
   const length = draft?.length_m || pickNum(dims, ['length_m', 'length', 'build_length_m'])
   const height = draft?.height_m || pickNum(dims, ['height_m', 'floor_height_m', 'height'])
-  const width = pickNum(dims, ['width_m', 'width', 'build_width_m'])
+  const width = draft?.width_m || pickNum(dims, ['width_m', 'width', 'build_width_m'])
   const area = pickNum(dims, ['area_m2', 'area', 'floor_area', 'footprint_area'])
   const defaultLen = Math.max(2, Math.sqrt(area || 25))
   const defaultH = Math.max(2.8, area ? Math.sqrt(area) * 0.25 : 3.6)
+  // Mat bang can chieu sau: thieu width thi mac dinh 4m, giong resolveBlockDims cua designer 3D
   return {
     length: length || defaultLen,
     height: height || defaultH,
-    width: width || null,
+    width: width || 4,
   }
 }
 
@@ -447,44 +454,38 @@ function getOpeningShortLabel(type: OpeningDraft['type']) {
   return 'V'
 }
 
+/**
+ * Mat bang: o mo ve thanh vach tren canh tuong.
+ * `box.y` la toa do hien thi (da lat truc), mat tien (front, y_m nho) nam o canh duoi.
+ * left/right: offset duong = ve phia mat tien (canh duoi), khop voi designer 3D.
+ */
+const OPENING_BAR_PX = 7
+function openingBarRect(box: Box, geom: { length: number; width: number }, opening: { face: OpeningDraft['face']; offset: number; width: number }) {
+  const pxPerLen = box.w / Math.max(0.1, geom.length)
+  const pxPerDepth = box.h / Math.max(0.1, geom.width)
+  const t = OPENING_BAR_PX
+  if (opening.face === 'left' || opening.face === 'right') {
+    const hPx = Math.max(6, opening.width * pxPerDepth)
+    const centerY = box.y + box.h / 2 + opening.offset * pxPerDepth
+    return { x: opening.face === 'left' ? box.x - t / 2 : box.x + box.w - t / 2, y: centerY - hPx / 2, w: t, h: hPx }
+  }
+  const wPx = Math.max(6, opening.width * pxPerLen)
+  const centerX = box.x + box.w / 2 + opening.offset * pxPerLen
+  return { x: centerX - wPx / 2, y: opening.face === 'back' ? box.y - t / 2 : box.y + box.h - t / 2, w: wPx, h: t }
+}
+
 function getOpeningRects2D(box: Box, block: Block, draft?: BlockDraft) {
   const geom = blockDims(block, draft)
   const openings = getDraftOpenings(block, draft)
-  const pxPerLen = box.w / Math.max(0.1, geom.length)
-  const pxPerHeight = box.h / Math.max(0.1, geom.height)
-  const sideWidth = Math.max(6, Math.min(14, box.w * 0.08))
-  return openings.map((opening, index) => {
-    const hPx = Math.max(4, opening.height * pxPerHeight)
-    const top = (geom.height - opening.sill - opening.height) * pxPerHeight
-    if (opening.face === 'left' || opening.face === 'right') {
-      return {
-        key: `${block.id}:opening:${index}`,
-        x: opening.face === 'left' ? box.x : box.x + box.w - sideWidth,
-        y: box.y + top,
-        w: sideWidth,
-        h: hPx,
-        type: opening.type,
-        color: getOpeningColor(opening.type),
-        label: getOpeningShortLabel(opening.type),
-        index,
-        dash: opening.face === 'right' ? [4, 3] : undefined,
-      }
-    }
-    const centerX = box.x + box.w / 2 + opening.offset * pxPerLen
-    const wPx = Math.max(6, opening.width * pxPerLen)
-    return {
-      key: `${block.id}:opening:${index}`,
-      x: centerX - wPx / 2,
-      y: box.y + top,
-      w: wPx,
-      h: hPx,
-      type: opening.type,
-      color: getOpeningColor(opening.type),
-      label: getOpeningShortLabel(opening.type),
-      index,
-      dash: opening.face === 'back' ? [4, 3] : undefined,
-    }
-  })
+  return openings.map((opening, index) => ({
+    key: `${block.id}:opening:${index}`,
+    ...openingBarRect(box, geom, opening),
+    type: opening.type,
+    color: getOpeningColor(opening.type),
+    label: getOpeningShortLabel(opening.type),
+    index,
+    dash: undefined as number[] | undefined,
+  }))
 }
 
 function getOpeningPresetRects2D(box: Box, block: Block, draft: BlockDraft | undefined, taxonomies: Tax[]) {
@@ -498,29 +499,19 @@ function getOpeningPresetRects2D(box: Box, block: Block, draft: BlockDraft | und
   const widthRatio = cfg.width_ratio && cfg.width_ratio > 0 ? cfg.width_ratio : type === 'door' ? 0.18 : type === 'window' ? 0.24 : 0.16
   const minWidth = cfg.min_width && cfg.min_width > 0 ? cfg.min_width : type === 'door' ? 0.9 : type === 'window' ? 1.2 : 0.7
   const widthM = Math.max(minWidth, geom.length * widthRatio)
-  const wPx = Math.max(6, widthM * (box.w / Math.max(0.1, geom.length)))
-  const heightRatio = cfg.height_ratio && cfg.height_ratio > 0 ? cfg.height_ratio : type === 'door' ? 0.64 : type === 'window' ? 0.28 : 0.12
-  const maxHeight = cfg.max_height && cfg.max_height > 0 ? cfg.max_height : type === 'door' ? 2.2 : type === 'window' ? 1.2 : 0.45
-  const heightM = type === 'door' ? Math.min(geom.height * heightRatio, maxHeight) : Math.max(maxHeight, geom.height * heightRatio)
-  const hPx = Math.max(4, heightM * (box.h / Math.max(0.1, geom.height)))
-  const sillRatio = cfg.sill_ratio != null ? cfg.sill_ratio : type === 'door' ? 0 : type === 'window' ? 0.28 : 0.22
-  const sillM = Math.max(0, Math.min(geom.height - heightM - 0.05, geom.height * sillRatio))
-  const top = (geom.height - sillM - heightM) * (box.h / Math.max(0.1, geom.height))
+  // Preset chi khai bao 1 o mo, mac dinh dat giua mat tien
   return [{
     key: `${block.id}:opening-preset:${openingPreset}`,
-    x: box.x + box.w / 2 - wPx / 2,
-    y: box.y + top,
-    w: wPx,
-    h: hPx,
+    ...openingBarRect(box, geom, { face: 'front', offset: 0, width: widthM }),
     type,
     color: cfg.color || getOpeningColor(type),
     label: `${getOpeningShortLabel(type)}*`,
     index: -1,
-    dash: [5, 4],
+    dash: [5, 4] as number[] | undefined,
     isPresetFallback: true,
   }]
 }
-
+/** Mat bang: hop rong = length_m (x), cao = width_m (chieu sau, y_m). Block chua co toa do duoc xep tam theo hang. */
 function toBoxes(blocks: Block[], drafts: Record<string, BlockDraft>, scalePxPerM: number, canvasPadding = CANVAS_PADDING): Box[] {
   const out: Box[] = []
   let cursorX = canvasPadding
@@ -532,7 +523,7 @@ function toBoxes(blocks: Block[], drafts: Record<string, BlockDraft>, scalePxPer
     const draft = drafts[b.id] || {}
     const d = blockDims(b, draft)
     const w = Math.max(MIN_BLOCK_RENDER_PX, d.length * scalePxPerM)
-    const h = Math.max(MIN_BLOCK_RENDER_PX, d.height * scalePxPerM)
+    const h = Math.max(MIN_BLOCK_RENDER_PX, d.width * scalePxPerM)
 
     if (cursorX + w > rowLimit) {
       cursorX = canvasPadding
@@ -549,9 +540,10 @@ function toBoxes(blocks: Block[], drafts: Record<string, BlockDraft>, scalePxPer
       y,
       w,
       h,
-      label: `${b.block_name || b.component_type} (${round2(d.length)} x ${round2(d.height)}m)`,
+      label: `${b.block_name || b.component_type}\n${round2(d.length)} x ${round2(d.width)}m · ${round2(d.length * d.width)} m2`,
       length_m: d.length,
       height_m: d.height,
+      width_m: d.width,
     })
 
     cursorX += w + 18
@@ -559,6 +551,18 @@ function toBoxes(blocks: Block[], drafts: Record<string, BlockDraft>, scalePxPer
   }
 
   return out
+}
+/** Assembly theo quy uoc cu (y_m = cao do): doi draft sang toa do mat bang. Luu lai se ghi theo quy uoc moi. */
+function applyLegacyConversion(blocks: Block[], drafts: Record<string, BlockDraft>) {
+  if (detectAssemblyCoordSystem(blocks) !== 'legacy') return drafts
+  const converted = convertLegacyAssembly(blocks)
+  const next = { ...drafts }
+  for (const b of blocks) {
+    const dims = converted.get(b.id)
+    if (!dims) continue
+    next[b.id] = { ...(next[b.id] || {}), x_m: Number(dims.x_m ?? 0), y_m: Number(dims.y_m ?? 0), z_m: Number(dims.z_m ?? 0) }
+  }
+  return next
 }
 
 function FoldSection({ title, children, defaultOpen = false }: { title: string; children: ReactNode; defaultOpen?: boolean }) {
@@ -859,6 +863,7 @@ export default function AssemblyDesigner2DPage() {
         cachedDrafts[b.id] = {
           x_m: Number.isFinite(x) ? x : undefined,
           y_m: Number.isFinite(y) ? y : undefined,
+          z_m: Number.isFinite(Number((dims as any).z_m)) ? Number((dims as any).z_m) : undefined,
           length_m: Number.isFinite(l) && l > 0 ? l : undefined,
           height_m: Number.isFinite(h) && h > 0 ? h : undefined,
           wall_area_m2: Number.isFinite(wallArea) && wallArea > 0 ? wallArea : undefined,
@@ -894,7 +899,7 @@ export default function AssemblyDesigner2DPage() {
           extra_json_text: '',
         }
       }
-      setDrafts(cachedDrafts)
+      setDrafts(applyLegacyConversion(cached?.blocks || [], cachedDrafts))
       setUndoStack([])
       setRedoStack([])
       return
@@ -929,6 +934,7 @@ export default function AssemblyDesigner2DPage() {
       nextDrafts[b.id] = {
         x_m: Number.isFinite(x) ? x : undefined,
         y_m: Number.isFinite(y) ? y : undefined,
+          z_m: Number.isFinite(Number((dims as any).z_m)) ? Number((dims as any).z_m) : undefined,
         length_m: Number.isFinite(l) && l > 0 ? l : undefined,
         height_m: Number.isFinite(h) && h > 0 ? h : undefined,
         wall_area_m2: Number.isFinite(wallArea) && wallArea > 0 ? wallArea : undefined,
@@ -964,7 +970,7 @@ export default function AssemblyDesigner2DPage() {
         extra_json_text: '',
       }
     }
-    setDrafts(nextDrafts)
+    setDrafts(applyLegacyConversion(data?.blocks || [], nextDrafts))
     setUndoStack([])
     setRedoStack([])
   }
@@ -1043,6 +1049,7 @@ export default function AssemblyDesigner2DPage() {
           length_m: round2(length),
           height_m: round2(height),
           locked: Boolean(preparedNewBlock.locked),
+          ...(assemblyCoordSystem === 'plan' ? { coord_system: COORD_SYSTEM_PLAN } : {}),
         }
         const width = Number(preparedNewBlock.width_m)
         const area = Number(preparedNewBlock.area_m2)
@@ -1133,6 +1140,20 @@ export default function AssemblyDesigner2DPage() {
     if (selectedLevel === 'all') return src
     return src.filter((b) => Number(b.level_index) === selectedLevel)
   }, [sourceBlocks, selectedLevel])
+  const assemblyCoordSystem = useMemo(() => detectAssemblyCoordSystem(sourceBlocks), [sourceBlocks])
+  // Mat bang: mac dinh mo tang thap nhat co phong (khong phai tang chi co mong), chi 1 lan moi assembly.
+  const levelInitForRef = useRef('')
+  useEffect(() => {
+    if (!selectedAssemblyId || levels.length === 0 || levelInitForRef.current === selectedAssemblyId) return
+    levelInitForRef.current = selectedAssemblyId
+    const firstLivingLevel = levels.find((lv) => sourceBlocks.some((b) => nat(b.level_index) === lv && !['foundation', 'basement'].includes(String(b.component_type || '').toLowerCase())))
+    setSelectedLevel(firstLivingLevel ?? levels[0])
+  }, [selectedAssemblyId, levels, sourceBlocks])
+  // Tang ben duoi ve mo de canh vi tri cot / tuong
+  const ghostBlocks = useMemo(() => {
+    if (selectedLevel === 'all') return [] as Block[]
+    return sourceBlocks.filter((b) => nat(b.level_index) === Number(selectedLevel) - 1 && !['foundation', 'basement'].includes(String(b.component_type || '').toLowerCase()))
+  }, [sourceBlocks, selectedLevel])
   const sortedBlocksForPick = useMemo(() => {
     return [...blocksForView].sort((a: any, b: any) => {
       const lva = Number.isFinite(Number(a?.level_index)) ? Number(a.level_index) : 0
@@ -1152,6 +1173,7 @@ export default function AssemblyDesigner2DPage() {
   }, [blocksForView])
 
   const boxes = useMemo(() => toBoxes(blocksForView, drafts, scalePxPerM), [blocksForView, drafts, scalePxPerM])
+  const ghostBoxes = useMemo(() => toBoxes(ghostBlocks, drafts, scalePxPerM), [ghostBlocks, drafts, scalePxPerM])
   const roomTypeOptions = useMemo(
     () => taxonomies.filter((x) => x.kind === 'room_type' && x.is_active),
     [taxonomies]
@@ -1187,12 +1209,12 @@ export default function AssemblyDesigner2DPage() {
   const canvasSize = useMemo(() => {
     let maxX = 1200
     let maxY = 460
-    for (const b of boxes) {
+    for (const b of [...boxes, ...ghostBoxes]) {
       maxX = Math.max(maxX, b.x + b.w + 40)
       maxY = Math.max(maxY, b.y + b.h + 40)
     }
     return { width: maxX, height: maxY }
-  }, [boxes])
+  }, [boxes, ghostBoxes])
   const rulerSize = 22
   function yDisplayFromLogical(logicalY: number, h: number) {
     return canvasSize.height - h - logicalY
@@ -1337,12 +1359,15 @@ export default function AssemblyDesigner2DPage() {
   function stackSelectedBlockOnTop2D() {
     if (!selectedBlock || !selectedBox || !stackTargetBox) return
     if (isBlockLocked(selectedBlock, drafts[selectedBlock.id])) return
+    // Mat bang: trung vi tri x/y voi block dich, cao do dat len dinh block dich (z_m), cung tang
     const targetX = round2((stackTargetBox.x - CANVAS_PADDING) / scalePxPerM)
     const targetY = yMetersFromBox(stackTargetBox)
-    const targetH = round2(stackTargetBox.height_m)
+    const targetZ = Number(drafts[stackTargetBox.block.id]?.z_m ?? 0) || 0
     updateDraft(selectedBlock.id, {
       x_m: targetX,
-      y_m: round2(targetY + targetH),
+      y_m: targetY,
+      z_m: round2(targetZ + stackTargetBox.height_m),
+      level_index: nat(drafts[stackTargetBox.block.id]?.level_index ?? stackTargetBox.block.level_index),
     })
   }
   function runAutoLayout2D() {
@@ -1358,8 +1383,9 @@ export default function AssemblyDesigner2DPage() {
     const levelsSorted = Array.from(byLevel.keys()).sort((a, b) => a - b)
     const next = { ...drafts }
     const rowLimitM = 40
-    let currentY = 0
     for (const lv of levelsSorted) {
+      // Mat bang: moi tang xep tu mat tien (y_m = 0) vao trong, cac tang chong len nhau theo cao do tu tinh
+      let currentY = 0
       const list = (byLevel.get(lv) || []).filter((b) => !isBlockLocked(b, next[b.id])).sort((a: any, b: any) => {
         const la = Number.isFinite(Number(a?.length_order)) ? Number(a.length_order) : 0
         const lb = Number.isFinite(Number(b?.length_order)) ? Number(b.length_order) : 0
@@ -1404,7 +1430,7 @@ export default function AssemblyDesigner2DPage() {
             for (const b of group) {
               const d = blockDims(b, next[b.id])
               const length = Math.max(minSizeByComponentType(b.component_type), d.length || 1)
-              const height = Math.max(minSizeByComponentType(b.component_type), d.height || 1)
+              const height = Math.max(minSizeByComponentType(b.component_type), d.width || 1) // chieu sau mat bang
               groupMaxL = Math.max(groupMaxL, length)
               groupMaxH = Math.max(groupMaxH, height)
               next[b.id] = {
@@ -1426,7 +1452,7 @@ export default function AssemblyDesigner2DPage() {
         for (const b of list) {
           const d = blockDims(b, next[b.id])
           const length = Math.max(minSizeByComponentType(b.component_type), d.length || 1)
-          const height = Math.max(minSizeByComponentType(b.component_type), d.height || 1)
+          const height = Math.max(minSizeByComponentType(b.component_type), d.width || 1) // chieu sau mat bang
           if (cursorX + length > rowLimitM) {
             cursorX = 0
             currentY += rowMaxH + gapY
@@ -1450,6 +1476,8 @@ export default function AssemblyDesigner2DPage() {
 
   async function saveSelectedBlock() {
     if (!selectedBlock || !selectedBox) return
+    // Assembly theo quy uoc cu: luu ca bo de moi block cung chuyen sang quy uoc mat bang
+    if (assemblyCoordSystem === 'legacy') return saveAllBlocks()
     setSavingBlockId(selectedBlock.id)
     try {
       const existing = selectedBlock.dimensions_json && typeof selectedBlock.dimensions_json === 'object'
@@ -1470,7 +1498,9 @@ export default function AssemblyDesigner2DPage() {
         length_m: round2(snap01(draft.length_m || selectedBox.length_m)),
         height_m: round2(snap01(draft.height_m || selectedBox.height_m)),
         x_m: round2(snap01(draft.x_m || ((selectedBox.x - CANVAS_PADDING) / scalePxPerM))),
-        y_m: round2(snap01(draft.y_m || yMetersFromBox(selectedBox))),
+        y_m: round2(snap01(draft.y_m ?? yMetersFromBox(selectedBox))),
+        z_m: round2(Number(draft.z_m ?? (existing as any).z_m ?? 0) || 0),
+        coord_system: COORD_SYSTEM_PLAN,
         width_m: draft.width_m != null ? round2(snap01(draft.width_m)) : (existing as any).width_m,
         area_m2: draft.area_m2 != null ? round2(draft.area_m2) : (existing as any).area_m2,
         count: draft.count != null ? Math.max(1, Math.trunc(draft.count)) : (existing as any).count,
@@ -1568,6 +1598,8 @@ export default function AssemblyDesigner2DPage() {
           height_m: round2(snap01(draft.height_m ?? box?.height_m ?? dims.height)),
           x_m: round2(snap01(draft.x_m ?? (Number.isFinite(existingX) ? existingX : 0))),
           y_m: round2(snap01(draft.y_m ?? (Number.isFinite(existingY) ? existingY : 0))),
+          z_m: round2(Number(draft.z_m ?? (existing as any).z_m ?? 0) || 0),
+          coord_system: COORD_SYSTEM_PLAN,
           width_m: draft.width_m != null ? round2(snap01(draft.width_m)) : (existing as any).width_m,
           area_m2: draft.area_m2 != null ? round2(draft.area_m2) : (existing as any).area_m2,
           count: draft.count != null ? Math.max(1, Math.trunc(draft.count)) : (existing as any).count,
@@ -1692,6 +1724,8 @@ export default function AssemblyDesigner2DPage() {
       dimensions_json: {
         ...baseDims,
         x_m: round2(snap01((d.x_m ?? Number(baseDims.x_m) ?? 0) + 0.5)),
+        z_m: round2(Number(d.z_m ?? baseDims.z_m ?? 0) || 0),
+        ...(assemblyCoordSystem === 'plan' ? { coord_system: COORD_SYSTEM_PLAN } : {}),
         y_m: round2(snap01(d.y_m ?? Number(baseDims.y_m) ?? 0)),
         length_m: round2(snap01(d.length_m ?? Number(baseDims.length_m) ?? 6)),
         height_m: round2(snap01(d.height_m ?? Number(baseDims.height_m) ?? 3.6)),
@@ -1746,6 +1780,8 @@ export default function AssemblyDesigner2DPage() {
           ...baseDims,
           x_m: round2(snap01(d.x_m ?? Number(baseDims.x_m) ?? 0)),
           y_m: round2(snap01(d.y_m ?? Number(baseDims.y_m) ?? 0)),
+          z_m: round2(Number(d.z_m ?? baseDims.z_m ?? 0) || 0),
+          ...(assemblyCoordSystem === 'plan' ? { coord_system: COORD_SYSTEM_PLAN } : {}),
           length_m: round2(snap01(d.length_m ?? Number(baseDims.length_m) ?? 6)),
           height_m: round2(snap01(d.height_m ?? Number(baseDims.height_m) ?? 3.6)),
           width_m: d.width_m != null ? round2(snap01(d.width_m)) : baseDims.width_m,
@@ -1983,6 +2019,11 @@ export default function AssemblyDesigner2DPage() {
         </FoldSection>
       </div>
 
+      {assemblyCoordSystem === 'legacy' && (
+        <div style={{ marginBottom: 12, padding: '10px 14px', borderRadius: 12, background: 'rgba(245,158,11,.12)', border: '1px solid rgba(245,158,11,.45)', color: 'var(--text2)', fontSize: 12 }}>
+          Phương án này lưu theo quy ước tọa độ cũ (y_m = cao độ). Bản vẽ đã tự chuyển sang mặt bằng để hiển thị. Bấm <b>Lưu tất cả</b> để ghi lại theo quy ước mới.
+        </div>
+      )}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: 12 }}>
         <div className="card" style={{ padding: 0, overflow: 'auto' }}>
           {loading ? (
@@ -2035,8 +2076,33 @@ export default function AssemblyDesigner2DPage() {
                   )
                 })}
 
+                {ghostBoxes.map((g) => (
+                  <Rect
+                    key={`ghost-${g.block.id}`}
+                    x={g.x + rulerSize}
+                    y={yDisplayFromLogical(g.y, g.h) + rulerSize}
+                    width={g.w}
+                    height={g.h}
+                    stroke="rgba(148,163,184,.45)"
+                    strokeWidth={1}
+                    dash={[6, 4]}
+                    listening={false}
+                  />
+                ))}
+                <Text
+                  x={rulerSize + 8}
+                  y={canvasSize.height + rulerSize - 16}
+                  text={'▼ MẶT TIỀN (đường) · y = 0'}
+                  fontSize={11}
+                  fontStyle="bold"
+                  fill="#fbbf24"
+                  listening={false}
+                />
                 {boxesForRender.map((b) => {
-                  const fill = getComponentDisplayColor(b.block.component_type)
+                  const spaceColor = ['room', 'stair', 'tum'].includes(String(b.block.component_type || '').toLowerCase())
+                    ? getSpaceTypeColor(getSpaceTypeKey(b.block.dimensions_json, drafts[b.block.id]?.space_type))
+                    : null
+                  const fill = spaceColor || getComponentDisplayColor(b.block.component_type)
                   const active = b.block.id === selectedBlockId
                   const overlapHit = overlappedIds.has(b.block.id)
                   const locked = isBlockLocked(b.block, drafts[b.block.id])
@@ -2122,7 +2188,7 @@ export default function AssemblyDesigner2DPage() {
                       {active && !locked && (
                         <Circle
                           x={b.x + b.w + rulerSize}
-                          y={yDraw + b.h + rulerSize}
+                          y={yDraw + rulerSize}
                           radius={7}
                           fill="#f8fafc"
                           stroke="#1f2937"
@@ -2132,26 +2198,28 @@ export default function AssemblyDesigner2DPage() {
                             const nx = e.target.x()
                             const ny = e.target.y()
                             const wPx = Math.max(MIN_BLOCK_RENDER_PX, nx - (b.x + rulerSize))
-                            const hPx = Math.max(MIN_BLOCK_RENDER_PX, ny - (yDraw + rulerSize))
+                            // canh duoi (mat tien) co dinh, keo len = tang chieu sau
+                            const hPx = Math.max(MIN_BLOCK_RENDER_PX, (yDraw + b.h + rulerSize) - ny)
                             const lenRaw = wPx / scalePxPerM
                             const widRaw = hPx / scalePxPerM
                             const minM = minSizeByComponentType(b.block.component_type)
                             updateDraft(b.block.id, {
                               length_m: round2(Math.max(minM, snap01(lenRaw))),
-                              height_m: round2(Math.max(minM, snap01(widRaw))),
+                              width_m: round2(Math.max(minM, snap01(widRaw))),
                             }, { history: false })
                           }}
                           onDragEnd={(e) => {
                             const nx = e.target.x()
                             const ny = e.target.y()
                             const wPx = Math.max(MIN_BLOCK_RENDER_PX, nx - (b.x + rulerSize))
-                            const hPx = Math.max(MIN_BLOCK_RENDER_PX, ny - (yDraw + rulerSize))
+                            // canh duoi (mat tien) co dinh, keo len = tang chieu sau
+                            const hPx = Math.max(MIN_BLOCK_RENDER_PX, (yDraw + b.h + rulerSize) - ny)
                             const lenRaw = wPx / scalePxPerM
                             const widRaw = hPx / scalePxPerM
                             const minM = minSizeByComponentType(b.block.component_type)
                             updateDraft(b.block.id, {
                               length_m: round2(Math.max(minM, snap01(lenRaw))),
-                              height_m: round2(Math.max(minM, snap01(widRaw))),
+                              width_m: round2(Math.max(minM, snap01(widRaw))),
                             })
                           }}
                           onMouseDown={(e) => {
@@ -2266,7 +2334,7 @@ export default function AssemblyDesigner2DPage() {
                 <option value="true">Khóa</option>
               </select>
               <div style={{ fontSize: 11, color: 'var(--text3)' }}>
-                Tọa độ / kích thước: x={round2(drafts[selectedBlock.id]?.x_m ?? ((selectedBox.x - CANVAS_PADDING) / scalePxPerM))}m, y={round2(drafts[selectedBlock.id]?.y_m ?? yMetersFromBox(selectedBox))}m, L={round2(drafts[selectedBlock.id]?.length_m ?? selectedBox.length_m)}m, H={round2(drafts[selectedBlock.id]?.height_m ?? selectedBox.height_m)}m
+                Mặt bằng: x={round2(drafts[selectedBlock.id]?.x_m ?? ((selectedBox.x - CANVAS_PADDING) / scalePxPerM))}m, y={round2(drafts[selectedBlock.id]?.y_m ?? yMetersFromBox(selectedBox))}m · Dài {round2(drafts[selectedBlock.id]?.length_m ?? selectedBox.length_m)} x Sâu {round2(selectedBox.width_m)}m · Cao {round2(drafts[selectedBlock.id]?.height_m ?? selectedBox.height_m)}m · Lệch cao độ z={round2(Number(drafts[selectedBlock.id]?.z_m ?? 0) || 0)}m
               </div>
               <label style={{ fontSize: 11, color: 'var(--text3)' }}>Block đang bị đè / chồng lấp với block này</label>
               {overlappedBoxes.length === 0 ? (
@@ -2317,19 +2385,26 @@ export default function AssemblyDesigner2DPage() {
                   Đặt đè lên
                 </button>
               </div>
-              <label style={{ fontSize: 11, color: 'var(--text3)' }}>X (m)</label>
+              <label style={{ fontSize: 11, color: 'var(--text3)' }}>X (m) · ngang mặt tiền</label>
               <input
                 className="input"
                 value={readNumInput(selectedBlock.id, 'x_m', drafts[selectedBlock.id]?.x_m ?? round2((selectedBox.x - CANVAS_PADDING) / scalePxPerM))}
                 onChange={(e) => writeNumInput(selectedBlock.id, 'x_m', e.target.value, (v) => updateDraft(selectedBlock.id, { x_m: round2(snap01(v)) }))}
                 onBlur={() => commitNumInput(selectedBlock.id, 'x_m')}
               />
-              <label style={{ fontSize: 11, color: 'var(--text3)' }}>Y (m)</label>
+              <label style={{ fontSize: 11, color: 'var(--text3)' }}>Y (m) · sâu từ mặt tiền vào</label>
               <input
                 className="input"
                 value={readNumInput(selectedBlock.id, 'y_m', drafts[selectedBlock.id]?.y_m ?? yMetersFromBox(selectedBox))}
                 onChange={(e) => writeNumInput(selectedBlock.id, 'y_m', e.target.value, (v) => updateDraft(selectedBlock.id, { y_m: round2(snap01(v)) }))}
                 onBlur={() => commitNumInput(selectedBlock.id, 'y_m')}
+              />
+              <label style={{ fontSize: 11, color: 'var(--text3)' }} title="Cao độ sàn tầng tự tính theo tầng. Chỉ nhập khi block cần nâng/hạ so với sàn tầng (nhà lệch tầng, trần, mái...)">Z (m) · lệch cao độ so với sàn tầng</label>
+              <input
+                className="input"
+                value={readNumInput(selectedBlock.id, 'z_m', Number(drafts[selectedBlock.id]?.z_m ?? 0) || 0)}
+                onChange={(e) => writeNumInput(selectedBlock.id, 'z_m', e.target.value, (v) => updateDraft(selectedBlock.id, { z_m: round2(snap01(v)) }))}
+                onBlur={() => commitNumInput(selectedBlock.id, 'z_m')}
               />
               <label style={{ fontSize: 11, color: 'var(--text3)' }}>Chiều dài (m)</label>
               <input
@@ -2351,7 +2426,7 @@ export default function AssemblyDesigner2DPage() {
                 }}
                 onBlur={() => commitNumInput(selectedBlock.id, 'height_m')}
               />
-              <label style={{ fontSize: 11, color: 'var(--text3)' }}>Chiều rộng (m)</label>
+              <label style={{ fontSize: 11, color: 'var(--text3)' }}>Chiều sâu / rộng (m)</label>
               <input
                 className="input"
                 value={readNumInput(selectedBlock.id, 'width_m', drafts[selectedBlock.id]?.width_m ?? Number((selectedBlock.dimensions_json as any)?.width_m || 0))}

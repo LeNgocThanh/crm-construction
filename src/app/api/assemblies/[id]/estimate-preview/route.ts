@@ -66,6 +66,10 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     floor_area_total: body?.floor_area_total ?? sharedFacts.inferred_input.floor_area_total,
     floors: body?.floors ?? sharedFacts.inferred_input.floors,
     tum_count: body?.tum_count ?? sharedFacts.inferred_input.tum_count,
+    tum_area_mode: body?.tum_area_mode ?? sharedFacts.inferred_input.tum_area_mode,
+    tum_area_m2: body?.tum_area_m2 ?? sharedFacts.inferred_input.tum_area_m2,
+    tum_area_percent: body?.tum_area_percent ?? null,
+    stair_void_area: body?.stair_void_area ?? sharedFacts.inferred_input.stair_void_area,
     finish_level: body?.finish_level || assembly.level || 'tieu_chuan',
     house_type: body?.house_type || assembly.house_type || null,
     style: body?.style || assembly.style || null,
@@ -99,9 +103,12 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   }
 
   try {
+    // body.save = true: luu thanh du toan (estimation_quotes) de xem lai o /estimates/saved
+    const shouldSave = body?.save === true
     const data = await generateEstimateV2(input, {
-      mode: 'preview',
+      mode: shouldSave ? 'save' : 'preview',
       forced_template_ids: forcedTemplateIds,
+      template_state: shouldSave ? (body?.template_state || 'candidate') : null,
     })
     const shouldCreateNextAction = Boolean(body?.create_next_action_from_preview)
     if (shouldCreateNextAction && assembly.customer_id) {

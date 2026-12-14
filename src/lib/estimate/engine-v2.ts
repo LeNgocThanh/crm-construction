@@ -1,4 +1,5 @@
 import { db } from '@/lib/db'
+import { tryEvaluateFormula } from '@/lib/estimate/formula'
 
 export type EstimateV2Input = {
   customer_id?: string | null
@@ -130,16 +131,23 @@ export async function generateEstimateV2(
   let priceSelections: PriceSelectionSnapshot[] = []
 
   const coeffConfig = await getCoefficientConfig()
-  const featureCoeff = calcFeatureCoefficient({
+  const featureCoeffArgs = {
     floors: toInt(input.floors) || 0,
     tum_count: toInt(input.tum_count) || 0,
     basement_count: toInt(input.basement_count) || 0,
     has_elevator: Boolean(input.has_elevator),
     finish_level: (input.finish_level || 'tieu_chuan').toString(),
     cfg: coeffConfig,
-  })
+  }
+  // He so day du (hoan thien + tum + ham + thang may + tang cao): chi dung khi gia = base_cost_per_m2 x dien tich.
+  const featureCoeffFull = calcFeatureCoefficient(featureCoeffArgs)
+  // Khi da boc theo hang muc (template/case): template da chon theo finish_level va khoi luong da gom tum,
+  // nen KHONG nhan them he so hoan thien va he so tum (tranh tinh trung).
+  const featureCoeffItemized = calcFeatureCoefficient({ ...featureCoeffArgs, tum_count: 0, finish_level: 'none' })
 
   const facts = buildFacts(input, area)
+  // Fact do nguon ngoai dua vao (assembly / nguoi dung) duoc giu nguyen khi tinh lai so lieu dan xuat
+  const explicitFactKeys = new Set(Object.keys(sanitizeExtraFacts(input.extra_facts_json)))
   const groupKey = buildTemplateGroupKey(input)
   if (!toNumber(input.floor_height_m)) {
     assumptions.push('Khong nhap chieu cao tang, he thong dung mac dinh 3m')
@@ -149,12 +157,14 @@ export async function generateEstimateV2(
   }
   const activeRules = await getActiveRules(quoteDate)
   let ruleCoeff = 1
+  const ruleSetKeys = new Set<string>()
   const deferredItems: EngineLineItem[] = []
   for (const rule of activeRules) {
     if (!isRuleMatched(rule.conditions || [], facts)) continue
     matchedRuleCodes.push(rule.rule_code)
     for (const action of rule.actions || []) {
       if (action.action_type === 'set_field' && action.target_key) {
+        ruleSetKeys.add(String(action.target_key))
         if (action.formula_expr && String(action.formula_expr).trim()) {
           const computed = tryParseFormula(action.formula_expr, facts)
           if (computed !== null) {
@@ -183,7 +193,7 @@ export async function generateEstimateV2(
       }
     }
   }
-  refreshDerivedFacts(facts)
+  refreshDerivedFacts(facts, new Set([...explicitFactKeys, ...ruleSetKeys]))
   const basicMetrics = buildBasicMetrics(facts)
   details.push(
     `So lieu co ban: san=${round2(basicMetrics.slab_area_total_m2)}m2, tran=${round2(basicMetrics.ceiling_area_total_m2)}m2, tuong=${round2(basicMetrics.wall_surface_area_total_m2)}m2, cot=${round2(basicMetrics.column_linear_total_m)}m`
@@ -296,6 +306,10 @@ export async function generateEstimateV2(
     throw new Error('Khong du du lieu gia de luu du toan so bo. Hay bo sung bang gia hoac base_cost_per_m2')
   }
 
+  const featureCoeff = pricingMode === 'base_cost_only' ? featureCoeffFull : featureCoeffItemized
+  if (pricingMode !== 'base_cost_only' && featureCoeffFull !== featureCoeffItemized) {
+    details.push(`He so hoan thien/tum khong nhan them vi da boc theo hang muc (he so day du neu tinh theo m2 = ${featureCoeffFull})`)
+  }
   const coeffTotal = round2(featureCoeff * ruleCoeff)
   const contextFactors = buildContextFactors(input)
   const contextFactorTotal = round4(
@@ -408,7 +422,8 @@ export async function generateEstimateV2(
       subtotal_cost: BigInt(Math.round(subtotal)),
       total_cost: BigInt(Math.round(total)),
       pricing_mode: pricingMode,
-      status: 'approved_as_correct',
+      // Chi bao gia da duoc xac nhan (validated_by_admin / standard) moi duoc dung lam case hoc cho lan sau
+      status: templateStateFinal === 'standard' || templateStateFinal === 'validated_by_admin' ? 'approved_as_correct' : 'draft',
       extra_facts_json: sanitizeExtraFacts(input.extra_facts_json),
       input_snapshot: {
         ...input,
@@ -1019,37 +1034,12 @@ function isColumnScope(scopeKey: string) {
 }
 
 function parseFormula(expr: string, facts: Record<string, any>) {
-  if (!expr) return 0
-  const safe = expr.trim()
-  if (!/^[\d\s+\-*/().,_a-zA-Z]+$/.test(safe)) return 0
-  const names = Object.keys(facts)
-  const values = names.map((x) => Number(facts[x] ?? 0))
-  try {
-    // eslint-disable-next-line no-new-func
-    const fn = new Function(...names, `return (${safe});`)
-    const out = fn(...values)
-    const n = Number(out)
-    return Number.isFinite(n) ? n : 0
-  } catch {
-    return 0
-  }
+  const v = tryEvaluateFormula(expr, facts)
+  return v != null ? v : 0
 }
 
 function tryParseFormula(expr: string, facts: Record<string, any>): number | null {
-  if (!expr || !String(expr).trim()) return null
-  const safe = String(expr).trim()
-  if (!/^[\d\s+\-*/().,_a-zA-Z]+$/.test(safe)) return null
-  const names = Object.keys(facts)
-  const values = names.map((x) => Number(facts[x] ?? 0))
-  try {
-    // eslint-disable-next-line no-new-func
-    const fn = new Function(...names, `return (${safe});`)
-    const out = fn(...values)
-    const n = Number(out)
-    return Number.isFinite(n) ? n : null
-  } catch {
-    return null
-  }
+  return tryEvaluateFormula(expr, facts)
 }
 
 async function findSimilarCase(input: EstimateV2Input) {
@@ -1312,6 +1302,20 @@ function normalizeActionAddItem(action: any, facts: Record<string, any>): Engine
   }
 }
 
+/**
+ * Dung chung cho cac route tinh lai (recompute) de khong lap logic engine.
+ * Tra ve facts da tinh dan xuat, giu nguyen cac fact dua vao qua extra_facts_json.
+ */
+export function buildEstimateFactsV2(input: EstimateV2Input, area: number) {
+  const facts = buildFacts(input, area)
+  refreshDerivedFacts(facts, new Set(Object.keys(sanitizeExtraFacts(input.extra_facts_json))))
+  return facts
+}
+
+export function calcTemplateItemQuantityV2(tItem: any, area: number, roomType: string | null, facts: Record<string, any>) {
+  return calcTemplateQuantity(tItem, area, roomType, facts)
+}
+
 function buildFacts(input: EstimateV2Input, area: number) {
   const floors = toInt(input.floors) || 0
   const floorHeight = toNumber(input.floor_height_m) || 3
@@ -1330,17 +1334,9 @@ function buildFacts(input: EstimateV2Input, area: number) {
   const tumAreaTotal = deriveTumAreaFromInput(input, footprintArea)
   const mainFloorAreaTotal = Math.max(0, baseMainFloorArea)
 
-  const middleFloorCount = Math.max(0, floors - 2)
-  const slabAreaTotal = floors <= 0
-    ? 0
-    : floors === 1
-      ? footprintArea
-      : footprintArea + middleFloorCount * slabNetArea
-  const ceilingAreaTotal = floors <= 0
-    ? 0
-    : floors === 1
-      ? footprintArea
-      : middleFloorCount * slabNetArea + footprintArea
+  const slabMetrics = calcSlabMetrics(floors, footprintArea, slabNetArea, tumAreaTotal)
+  const slabAreaTotal = slabMetrics.slab_area_total
+  const ceilingAreaTotal = slabMetrics.ceiling_area_total
 
   const perimeter = length > 0 && width > 0 ? 2 * (length + width) : 0
   const roomCount = (toInt(input.bedroom_count) || 0) + (toInt(input.kitchen_count) || 0) + (toInt(input.living_room_count) || 0)
@@ -1359,6 +1355,8 @@ function buildFacts(input: EstimateV2Input, area: number) {
     floor_area_total: area,
     main_floor_area_total: mainFloorAreaTotal,
     tum_area_total: tumAreaTotal,
+    // alias cho cong thuc cu (formula_preset floor_area_without_tum dung `tum_area`)
+    tum_area: tumAreaTotal,
     floor_area_without_tum: Math.max(0, mainFloorAreaTotal),
     tum_area_mode: String(input.tum_area_mode || '').trim().toLowerCase() || null,
     tum_area_m2: toNumber(input.tum_area_m2) || null,
@@ -1373,6 +1371,7 @@ function buildFacts(input: EstimateV2Input, area: number) {
     footprint_area: footprintArea,
     stair_void_area: stairVoidArea,
     slab_net_area: slabNetArea,
+    ...slabMetrics,
     slab_area_total: slabAreaTotal,
     ceiling_area_total: ceilingAreaTotal,
     floor_height_m: floorHeight,
@@ -1413,7 +1412,7 @@ function buildFacts(input: EstimateV2Input, area: number) {
   return facts
 }
 
-function refreshDerivedFacts(facts: Record<string, any>) {
+function refreshDerivedFacts(facts: Record<string, any>, protectedKeys: Set<string> = new Set()) {
   const floors = toInt(facts.floors) || 0
   const floorHeight = toNumber(facts.floor_height_m) || 3
   const length = toNumber(facts.build_length_m) || 0
@@ -1421,7 +1420,6 @@ function refreshDerivedFacts(facts: Record<string, any>) {
   const footprintArea = toNumber(facts.footprint_area) || (length > 0 && width > 0 ? length * width : 0)
   const stairVoidArea = Math.max(0, Math.min(toNumber(facts.stair_void_area) || 0, footprintArea))
   const slabNetArea = Math.max(0, footprintArea - stairVoidArea)
-  const middleFloorCount = Math.max(0, floors - 2)
 
   facts.footprint_area = footprintArea
   facts.stair_void_area = stairVoidArea
@@ -1431,11 +1429,13 @@ function refreshDerivedFacts(facts: Record<string, any>) {
   facts.tum_area_total = Math.max(0, toNumber(facts.tum_area_total) || 0)
   facts.floor_area_without_tum = Math.max(0, toNumber(facts.floor_area_without_tum) ?? toNumber(facts.main_floor_area_total) ?? 0)
   facts.floor_count_total = toInt(facts.floor_count_total) || (floors + (toInt(facts.tum_count) || 0))
-  if (toNumber(facts.slab_area_total) === null) {
-    facts.slab_area_total = floors <= 0 ? 0 : floors === 1 ? footprintArea : footprintArea + middleFloorCount * slabNetArea
-  }
-  if (toNumber(facts.ceiling_area_total) === null) {
-    facts.ceiling_area_total = floors <= 0 ? 0 : floors === 1 ? footprintArea : middleFloorCount * slabNetArea + footprintArea
+  facts.tum_area = facts.tum_area_total
+  // Rule co the doi floors / footprint / stair_void -> tinh lai so lieu san neu rule khong tu dat gia tri moi
+  const slabMetrics = calcSlabMetrics(floors, footprintArea, slabNetArea, facts.tum_area_total)
+  // Fact do assembly / nguoi dung / rule dat ro (protectedKeys) duoc giu nguyen
+  for (const [key, value] of Object.entries(slabMetrics)) {
+    if (protectedKeys.has(key) && toNumber(facts[key]) !== null) continue
+    facts[key] = value
   }
 
   const perimeter = length > 0 && width > 0 ? 2 * (length + width) : (toNumber(facts.perimeter) || 0)
@@ -1463,6 +1463,41 @@ function refreshDerivedFacts(facts: Record<string, any>) {
 
   const columnCount = toInt(facts.column_count) || 0
   facts.column_linear_total = toNumber(facts.column_linear_total) ?? (columnCount * floorHeight * floors)
+}
+
+/**
+ * So lieu san/tran theo quy uoc (xem docs/ESTIMATE_STANDARD.md muc 4):
+ * - ground_floor_area: nen tang tret (khong phai san BTCT treo)
+ * - suspended_slab_area: san BTCT cac tang 2..n (tru lo cau thang)
+ * - roof_slab_area: san mai / san thuong tren tang tren cung (tron footprint)
+ * - tum_roof_slab_area: san mai tum
+ * - slab_area_total = suspended + roof + tum_roof  (tong san BTCT phai do)
+ * - ceiling_area_total = tran cac tang (n-1 tang tru lo thang + tang tren cung) + tran tum
+ */
+function calcSlabMetrics(floors: number, footprintArea: number, slabNetArea: number, tumArea: number) {
+  const n = Math.max(0, Math.trunc(floors || 0))
+  const tum = Math.max(0, Number(tumArea) || 0)
+  if (n <= 0 || footprintArea <= 0) {
+    return {
+      ground_floor_area: Math.max(0, footprintArea),
+      suspended_slab_area: 0,
+      roof_slab_area: 0,
+      tum_roof_slab_area: tum,
+      slab_area_total: tum,
+      ceiling_area_total: tum,
+    }
+  }
+  const suspended = (n - 1) * slabNetArea
+  const roofSlab = footprintArea
+  const ceiling = (n - 1) * slabNetArea + footprintArea + tum
+  return {
+    ground_floor_area: footprintArea,
+    suspended_slab_area: suspended,
+    roof_slab_area: roofSlab,
+    tum_roof_slab_area: tum,
+    slab_area_total: suspended + roofSlab + tum,
+    ceiling_area_total: ceiling,
+  }
 }
 
 function buildBasicMetrics(facts: Record<string, any>) {
@@ -1573,7 +1608,7 @@ function calcFeatureCoefficient(input: {
     tieu_chuan: input.cfg.finish_tieu_chuan_multiplier,
     cao_cap: input.cfg.finish_cao_cap_multiplier,
   }
-  coeff *= finishMap[input.finish_level] || finishMap.tieu_chuan
+  if (input.finish_level !== 'none') coeff *= finishMap[input.finish_level] || finishMap.tieu_chuan
   return round2(coeff)
 }
 

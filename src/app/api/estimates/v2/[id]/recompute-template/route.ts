@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { buildEstimateFactsV2, calcTemplateItemQuantityV2 } from '@/lib/estimate/engine-v2'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { db } from '@/lib/db'
@@ -84,229 +85,6 @@ function sanitizeExtraFacts(raw: unknown) {
     }
   }
   return out
-}
-
-function parseRequiredFacts(raw: unknown): string[] {
-  if (!raw) return []
-  const arr = Array.isArray(raw)
-    ? raw
-    : String(raw)
-        .split(',')
-        .map((x) => x.trim())
-        .filter(Boolean)
-  return arr.map((x) => normalizeFactKey(x)).filter(Boolean)
-}
-
-function hasFactValue(v: unknown) {
-  if (v === null || v === undefined) return false
-  if (typeof v === 'string') return v.trim().length > 0
-  if (typeof v === 'number') return Number.isFinite(v)
-  return true
-}
-
-function deriveTumAreaFromSnapshot(inputSnapshot: Record<string, any>, footprintArea: number) {
-  const mode = String(inputSnapshot?.tum_area_mode || '').trim().toLowerCase()
-  const tumAreaM2 = toNumber(inputSnapshot?.tum_area_m2)
-  const percentRaw = toNumber(inputSnapshot?.tum_area_percent)
-  const percent = percentRaw == null ? null : Math.max(0, Math.min(100, percentRaw))
-  if (mode === 'm2' && tumAreaM2 != null) return Math.max(0, tumAreaM2)
-  if (mode === 'percent' && percent != null) return Math.max(0, footprintArea * (percent / 100))
-  if (tumAreaM2 != null) return Math.max(0, tumAreaM2)
-  if (percent != null) return Math.max(0, footprintArea * (percent / 100))
-  return 0
-}
-
-function buildFactsFromInput(inputSnapshot: Record<string, any>, area: number) {
-  const floors = toInt(inputSnapshot?.floors)
-  const floorHeight = toNumber(inputSnapshot?.floor_height_m) || 3
-  const length = toNumber(inputSnapshot?.build_length_m) || 0
-  const width = toNumber(inputSnapshot?.build_width_m) || 0
-  const footprintArea = length > 0 && width > 0
-    ? length * width
-    : (floors > 0 ? area / Math.max(1, floors) : area)
-
-  const stairVoidAreaRaw = toNumber(inputSnapshot?.stair_void_area) || 0
-  const stairVoidArea = Math.max(0, Math.min(stairVoidAreaRaw, footprintArea))
-  const slabNetArea = Math.max(0, footprintArea - stairVoidArea)
-  const tumAreaTotal = deriveTumAreaFromSnapshot(inputSnapshot, footprintArea)
-  const mainFloorAreaTotal = footprintArea > 0 && floors > 0
-    ? footprintArea * floors
-    : Math.max(0, area)
-  const middleFloorCount = Math.max(0, floors - 2)
-  const slabAreaTotal = floors <= 0 ? 0 : floors === 1 ? footprintArea : footprintArea + middleFloorCount * slabNetArea
-  const ceilingAreaTotal = floors <= 0 ? 0 : floors === 1 ? footprintArea : middleFloorCount * slabNetArea + footprintArea
-
-  const perimeter = length > 0 && width > 0 ? 2 * (length + width) : 0
-  const roomCount = toInt(inputSnapshot?.bedroom_count) + toInt(inputSnapshot?.kitchen_count) + toInt(inputSnapshot?.living_room_count)
-  const wcCount = toInt(inputSnapshot?.wc_count)
-  const wcPerimeter = toNumber(inputSnapshot?.wc_perimeter_m) || 8
-  const wallLengthTotal = perimeter * floors + width * 2 * roomCount + wcCount * wcPerimeter
-  const wallSurfaceAreaTotal = wallLengthTotal * floorHeight
-
-  const columnCount = 0
-  const columnLinearTotal = columnCount * floorHeight * floors
-
-  const facts = {
-    area,
-    floor_area_total: area,
-    main_floor_area_total: mainFloorAreaTotal,
-    tum_area_total: tumAreaTotal,
-    floor_area_without_tum: Math.max(0, mainFloorAreaTotal),
-    floors,
-    tum_count: toInt(inputSnapshot?.tum_count),
-    floor_count_total: floors + toInt(inputSnapshot?.tum_count),
-    basement_count: toInt(inputSnapshot?.basement_count),
-    has_elevator: inputSnapshot?.has_elevator ? 1 : 0,
-    build_length_m: length,
-    build_width_m: width,
-    footprint_area: footprintArea,
-    stair_void_area: stairVoidArea,
-    slab_net_area: slabNetArea,
-    slab_area_total: slabAreaTotal,
-    ceiling_area_total: ceilingAreaTotal,
-    floor_height_m: floorHeight,
-    perimeter,
-    room_count: roomCount,
-    wc_perimeter_m: wcPerimeter,
-    wall_length_total: wallLengthTotal,
-    wall_surface_area_total: wallSurfaceAreaTotal,
-    column_count: columnCount,
-    column_linear_total: columnLinearTotal,
-    finish_level: String(inputSnapshot?.finish_level || 'tieu_chuan'),
-    house_type: String(inputSnapshot?.house_type || ''),
-    style: String(inputSnapshot?.style || 'mac_dinh'),
-    foundation_type: String(inputSnapshot?.foundation_type || 'mong_bang'),
-    bedroom_count: toInt(inputSnapshot?.bedroom_count),
-    wc_count: wcCount,
-    kitchen_count: toInt(inputSnapshot?.kitchen_count),
-    living_room_count: toInt(inputSnapshot?.living_room_count),
-  } as Record<string, any>
-
-  const extraFacts = sanitizeExtraFacts(inputSnapshot?.extra_facts_json)
-  for (const [k, v] of Object.entries(extraFacts)) {
-    if (facts[k] === undefined) facts[k] = v
-    facts[`extra_${k}`] = v
-  }
-  return facts
-}
-
-function isFloorScope(scopeKey: string) {
-  return scopeKey.includes('san') || scopeKey.includes('floor')
-}
-function isRoomScope(scopeKey: string) {
-  return scopeKey.includes('bed')
-    || scopeKey.includes('wc')
-    || scopeKey.includes('toilet')
-    || scopeKey.includes('kitchen')
-    || scopeKey.includes('bep')
-    || scopeKey.includes('living')
-    || scopeKey.includes('khach')
-    || scopeKey.includes('room')
-    || scopeKey.includes('phong')
-}
-function isTumScope(scopeKey: string) {
-  return scopeKey.includes('tum')
-}
-function isCeilingScope(scopeKey: string) {
-  return scopeKey.includes('tran') || scopeKey.includes('ceiling')
-}
-function isWallScope(scopeKey: string) {
-  return scopeKey.includes('tuong') || scopeKey.includes('wall')
-}
-function isColumnScope(scopeKey: string) {
-  return scopeKey.includes('cot') || scopeKey.includes('column')
-}
-function getRoomCount(roomType: string | null, facts: Record<string, any>) {
-  if (!roomType) return 1
-  const k = roomType.toLowerCase()
-  if (k.includes('bed')) return toInt(facts.bedroom_count)
-  if (k.includes('wc') || k.includes('toilet')) return toInt(facts.wc_count)
-  if (k.includes('kitchen') || k.includes('bep')) return toInt(facts.kitchen_count)
-  if (k.includes('living') || k.includes('khach')) return toInt(facts.living_room_count)
-  return 1
-}
-function parseFormula(expr: string, facts: Record<string, any>) {
-  if (!expr) return 0
-  const safe = expr.trim()
-  if (!/^[\d\s+\-*/().,_a-zA-Z]+$/.test(safe)) return 0
-  const names = Object.keys(facts)
-  const values = names.map((x) => Number(facts[x] ?? 0))
-  try {
-    // eslint-disable-next-line no-new-func
-    const fn = new Function(...names, `return (${safe});`)
-    const out = fn(...values)
-    const n = Number(out)
-    return Number.isFinite(n) ? n : 0
-  } catch {
-    return 0
-  }
-}
-function calcTemplateQuantity(
-  tItem: any,
-  area: number,
-  roomType: string | null,
-  facts: Record<string, any>
-) {
-  const applyMode = normalizeApplyMode(tItem.apply_mode)
-  const scopeKey = String(roomType || '').toLowerCase()
-  const basisKey = String(tItem.quantity_basis_key || '').trim()
-  const qv = toNumber(tItem.quantity_value) || 0
-  if (applyMode === 'per_area') {
-    const basisValue = getBasisValue(basisKey, scopeKey, area, facts)
-    return qv * basisValue
-  }
-  if (applyMode === 'per_unit') {
-    const basisValue = basisKey ? (toNumber(facts[basisKey]) || 0) : getRoomCount(roomType, facts)
-    return qv * basisValue
-  }
-  // Legacy compatibility
-  if (applyMode === 'per_m2') {
-    if (isTumScope(scopeKey)) return qv * (toNumber(facts.tum_area_total) || 0)
-    if (isRoomScope(scopeKey)) return qv * (toNumber(facts.main_floor_area_total) || toNumber(facts.slab_area_total) || area)
-    if (isFloorScope(scopeKey)) return qv * (toNumber(facts.slab_area_total) || area)
-    if (isCeilingScope(scopeKey)) return qv * (toNumber(facts.ceiling_area_total) || area)
-    if (isWallScope(scopeKey)) {
-      const wallBase = toNumber(facts.wall_surface_area_total) || toNumber(facts.wall_length_total) || area
-      return qv * wallBase
-    }
-    if (isColumnScope(scopeKey)) {
-      const columnBase = toNumber(facts.column_linear_total) || 0
-      return qv * columnBase
-    }
-    return qv * area
-  }
-  if (applyMode === 'per_room') return qv * getRoomCount(roomType, facts)
-  if (applyMode === 'fixed') return qv
-  if (applyMode === 'formula') {
-    const requiredFacts = parseRequiredFacts(tItem?.required_facts)
-    if (requiredFacts.length > 0) {
-      for (const k of requiredFacts) {
-        if (!hasFactValue(facts[k])) return 0
-      }
-    }
-    const v = parseFormula(tItem.formula_expr || '', facts)
-    return v > 0 ? v : 0
-  }
-  return 0
-}
-
-function normalizeApplyMode(v: unknown) {
-  const raw = String(v || '').trim().toLowerCase()
-  if (raw === 'per_area' || raw === 'per_m2') return raw
-  if (raw === 'per_unit' || raw === 'per_room') return raw
-  if (raw === 'fixed' || raw === 'formula') return raw
-  return raw
-}
-
-function getBasisValue(basisKey: string, scopeKey: string, area: number, facts: Record<string, any>) {
-  if (basisKey) return toNumber(facts[basisKey]) || 0
-  if (isTumScope(scopeKey)) return toNumber(facts.tum_area_total) || 0
-  if (isRoomScope(scopeKey)) return toNumber(facts.main_floor_area_total) || toNumber(facts.slab_area_total) || area
-  if (isFloorScope(scopeKey)) return toNumber(facts.slab_area_total) || area
-  if (isCeilingScope(scopeKey)) return toNumber(facts.ceiling_area_total) || area
-  if (isWallScope(scopeKey)) return toNumber(facts.wall_surface_area_total) || toNumber(facts.wall_length_total) || area
-  if (isColumnScope(scopeKey)) return toNumber(facts.column_linear_total) || 0
-  return area
 }
 
 function hasSupplierTag(sourceNote: unknown, supplierKey: string) {
@@ -462,14 +240,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const pricingPolicy = normalizePricingPolicy(inputSnapshot?.pricing_policy)
   const preferredSupplierKey = String(inputSnapshot?.preferred_supplier_key || '').trim() || null
   const supplierMode = normalizeSupplierMode(inputSnapshot?.supplier_match_mode)
-  const facts = buildFactsFromInput(inputSnapshot, area)
+  const facts = buildEstimateFactsV2(inputSnapshot, area)
 
   const newGroupItems: any[] = []
   let newGroupSubtotal = 0
   const warnings: string[] = []
 
   for (const tItem of replacementHeader.items || []) {
-    const qty = calcTemplateQuantity(tItem, area, tItem.scope_key || replacementHeader.room_type, facts)
+    const qty = calcTemplateItemQuantityV2(tItem, area, tItem.scope_key || replacementHeader.room_type, facts)
     if (!qty || qty <= 0) continue
     const materialKey = String(tItem.catalog_item?.item_code || '')
     if (!materialKey) continue

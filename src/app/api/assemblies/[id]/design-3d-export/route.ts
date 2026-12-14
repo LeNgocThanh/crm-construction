@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { sanitizeAssemblyBlockDimensions } from '@/lib/estimate/block-semantics'
+import { computeLevels, convertLegacyAssembly, detectAssemblyCoordSystem, resolveBlockDims, toWorldPlacement } from '@/lib/estimate/assembly-layout'
 
 type Ctx = { params: { id: string } }
 
@@ -82,9 +83,17 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
   })
   if (!assembly) return NextResponse.json({ error: 'Assembly not found' }, { status: 404 })
 
-  const blocks = Array.isArray(assembly.blocks) ? assembly.blocks : []
+  const rawBlocks = Array.isArray(assembly.blocks) ? assembly.blocks : []
+  // Du lieu theo quy uoc cu (y_m = cao do) duoc chuyen sang quy uoc mat bang truoc khi xuat.
+  const coordSystem = detectAssemblyCoordSystem(rawBlocks)
+  const legacyDims = coordSystem === 'legacy' ? convertLegacyAssembly(rawBlocks) : null
+  const blocks = legacyDims
+    ? rawBlocks.map((b: any) => ({ ...b, dimensions_json: legacyDims.get(String(b.id)) }))
+    : rawBlocks
+  const levelInfo = computeLevels(blocks, (b) => resolveBlockDims(b))
   const mappedBlocks = blocks.map((block: any) => {
     const geom = blockGeom(block)
+    const world = toWorldPlacement(block, resolveBlockDims(block), levelInfo)
     const semanticDims = sanitizeAssemblyBlockDimensions(block.component_type, block.dimensions_json)
     return {
       id: String(block.id),
@@ -122,7 +131,8 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
       position_m: {
         x: Number(geom.x.toFixed(2)),
         y: Number(geom.y.toFixed(2)),
-        z: Number(geom.z.toFixed(2)),
+        z_offset: Number(geom.z.toFixed(2)),
+        elevation: Number(world.y.toFixed(2)),
       },
       size_m: {
         length: Number(geom.length.toFixed(2)),
@@ -149,12 +159,15 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
     .map(([levelIndex, items]: [number, any[]]) => {
       const totalFootprint = items.reduce((sum: number, x: any) => sum + Number(x.footprint_area_m2 || 0), 0)
       const maxHeight = items.reduce((sum: number, x: any) => Math.max(sum, Number(x.size_m?.height || 0)), 0)
+      const info = levelInfo.get(levelIndex)
       return {
         level_index: levelIndex,
         level_label: levelIndex === 0 ? 'Tầng trệt' : `Tầng ${levelIndex + 1}`,
         block_count: items.length,
         estimated_footprint_area_m2: Number(totalFootprint.toFixed(2)),
         max_block_height_m: Number(maxHeight.toFixed(2)),
+        floor_elevation_m: info ? Number(info.base.toFixed(2)) : null,
+        storey_height_m: info ? Number(info.height.toFixed(2)) : null,
         blocks: items,
       }
     })
@@ -199,7 +212,14 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
   ].filter(Boolean)
 
   const payload = {
-    schema_version: 'assembly-3d-export-v1',
+    schema_version: 'assembly-3d-export-v2',
+    coordinate_system: {
+      x: 'mat bang - chieu ngang mat tien (m)',
+      y: 'mat bang - chieu sau tu mat tien vao trong (m)',
+      elevation: 'cao do day khoi so voi mat dat (m), tu tinh theo tang',
+      z_offset: 'do lech cao do so voi san tang (m)',
+      source: coordSystem === 'legacy' ? 'legacy_converted' : 'plan',
+    },
     exported_at: new Date().toISOString(),
     export_purpose: 'Dữ liệu cho AI dựng concept kiến trúc sơ bộ từ assembly 3D',
     assembly: {

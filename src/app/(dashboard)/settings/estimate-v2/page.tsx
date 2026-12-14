@@ -1,6 +1,7 @@
 ﻿'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { validateFormula } from '@/lib/estimate/formula'
 import { getAssemblyComponentVisual } from '@/lib/estimate/block-visuals'
 
 type Taxonomy = {
@@ -411,24 +412,17 @@ function parseFormulaPresetMeta(raw: string, fallbackName: string) {
 function evaluatePreviewFormula(expr: string, facts: Record<string, number>) {
   const raw = String(expr || '').trim()
   if (!raw) return { value: null as number | null, error: 'Chưa có công thức' }
-  if (!/^[a-zA-Z0-9_+\-*/().\s]+$/.test(raw)) {
-    return { value: null as number | null, error: 'Công thức có ký tự không hỗ trợ trong chế độ xem thử' }
-  }
-  const vars = Array.from(new Set((raw.match(/[a-zA-Z_][a-zA-Z0-9_]*/g) || []).filter((token) => !['Math'].includes(token))))
-  const args = vars.map((key) => Number(facts[key] ?? 0))
-  try {
-    // Preview only: accepts simple arithmetic expressions built from known fact keys.
-    const fn = new Function(...vars, `return ${raw};`) as (...input: number[]) => number
-    const value = fn(...args)
-    if (!Number.isFinite(value)) return { value: null as number | null, error: 'Công thức trả về giá trị không hợp lệ' }
-    return { value, error: '' }
-  } catch {
-    return { value: null as number | null, error: 'Không thể tính thử công thức này' }
-  }
+  // Fact chua co trong bo xem thu -> coi nhu 0 (giong engine khi fact rong)
+  const vars = extractFormulaIdentifiers(raw).filter((token) => !token.startsWith('Math.'))
+  const scope: Record<string, number> = {}
+  for (const key of vars) scope[key] = Number(facts[key] ?? 0)
+  const result = validateFormula(raw, scope)
+  if (!result.ok) return { value: null as number | null, error: `Không thể tính thử: ${result.error}` }
+  return { value: result.value, error: '' }
 }
 
 function extractFormulaIdentifiers(expr: string) {
-  return Array.from(new Set((String(expr || '').match(/[a-zA-Z_][a-zA-Z0-9_]*/g) || []).filter((token) => token !== 'Math')))
+  return Array.from(new Set((String(expr || '').match(/[a-zA-Z_][a-zA-Z0-9_.]*/g) || []).filter((token) => token !== 'Math' && !token.startsWith('Math.'))))
 }
 
 function buildPreviewFactsFromBlock(preset: {
@@ -2202,7 +2196,7 @@ export default function EstimateV2SettingsPage() {
           <div style={{ fontSize: 12, color: 'var(--text2)', fontWeight: 700, marginBottom: 8 }}>Formula Builder (DB-driven)</div>
           {formulaFactOptions.length === 0 && (
             <div style={{ fontSize: 11, color: 'var(--orange)', marginBottom: 8 }}>
-              Chua co taxonomy `fact_key`. Cau hinh trong `/settings/estimate-taxonomies`.
+              Chua co taxonomy `fact_key`. Cau hinh trong `/settings/estimate-config?tab=taxonomies`.
             </div>
           )}
           {formulaPresetOptions.length === 0 && (
