@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ASSET_CONDITION_LABELS, ASSET_STATUS_LABELS, ASSET_TYPE_LABELS } from '@/lib/assets/dictionaries'
 import { getUserDisplayLabel, getUserDisplayName } from '@/lib/user-display'
+import FileUpload from '@/components/common/FileUpload'
 
 type AssetRow = {
   id: string
@@ -505,7 +506,25 @@ export default function AssetOperationsPage() {
                     <input className="input" type="number" step="0.01" placeholder="Số lượng" value={actionForm.quantity} onChange={(e) => setActionForm((p) => ({ ...p, quantity: e.target.value }))} />
                   ) : <div />}
                   {needsAttachment ? (
-                    <input className="input" placeholder="Link tệp đính kèm" value={actionForm.attachment_url} onChange={(e) => setActionForm((p) => ({ ...p, attachment_url: e.target.value }))} />
+                    <div style={{ display: 'grid', gap: 6 }}>
+                      {actionForm.attachment_url ? (
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>
+                          <a href={actionForm.attachment_url} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>📎 Xem tệp đính kèm</a>
+                          <button type="button" className="btn-ghost" style={{ fontSize: 11 }} onClick={() => setActionForm((p) => ({ ...p, attachment_url: '' }))}>Bỏ</button>
+                        </div>
+                      ) : (
+                        <FileUpload
+                          compact
+                          label="📎 Tải tệp đính kèm"
+                          fields={{ purpose: 'asset_action', owner_type: 'asset', owner_id: selectedAssetId }}
+                          onUploaded={(files) => {
+                            const f = files[0]
+                            if (f?.file_url) setActionForm((p) => ({ ...p, attachment_url: String(f.file_url) }))
+                          }}
+                        />
+                      )}
+                      <input className="input" placeholder="hoặc dán link tệp" value={actionForm.attachment_url} onChange={(e) => setActionForm((p) => ({ ...p, attachment_url: e.target.value }))} />
+                    </div>
                   ) : <div />}
                   <select className="select" value={actionForm.condition_note} onChange={(e) => setActionForm((p) => ({ ...p, condition_note: e.target.value }))}>
                     <option value="">(Tình trạng khi bàn giao/thu hồi)</option>

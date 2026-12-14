@@ -8,6 +8,20 @@ import {
   ASSET_TYPE_LABELS,
 } from '@/lib/assets/dictionaries'
 import { getUserDisplayLabel, getUserDisplayName } from '@/lib/user-display'
+import FileUpload from '@/components/common/FileUpload'
+import { cldDownloadUrl, cldImageUrl, mediaKind } from '@/lib/media-url'
+
+type AssetDoc = { url: string; name: string; mime_type?: string | null; file_record_id?: string | null }
+
+/** doc_urls_json cũ có thể là mảng link hoặc mảng object → chuẩn hoá. */
+function parseAssetDocs(raw: unknown): AssetDoc[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .map((x: any) => (typeof x === 'string'
+      ? { url: x, name: x.split('/').pop() || x }
+      : { url: String(x?.url || ''), name: String(x?.name || x?.url || ''), mime_type: x?.mime_type || null, file_record_id: x?.file_record_id || null }))
+    .filter((x) => x.url)
+}
 
 type Asset = {
   id: string
@@ -89,6 +103,7 @@ export default function AssetsPage() {
   })
   const [assetFormNote, setAssetFormNote] = useState('')
   const [assetAccessoriesText, setAssetAccessoriesText] = useState('')
+  const [assetDocs, setAssetDocs] = useState<AssetDoc[]>([])
   const [actionForm, setActionForm] = useState({
     action_key: '',
     title: '',
@@ -170,6 +185,7 @@ export default function AssetsPage() {
     setEditingAssetId('')
     setAssetFormNote('')
     setAssetAccessoriesText('')
+    setAssetDocs([])
     setAssetForm({
       asset_code: '',
       asset_name: '',
@@ -195,6 +211,7 @@ export default function AssetsPage() {
   }
 
   function beginEditAsset(a: Asset) {
+    setAssetDocs(parseAssetDocs((a as any).doc_urls_json))
     setEditingAssetId(a.id)
     setSelectedAssetId(a.id)
     setAssetForm({
@@ -251,6 +268,7 @@ export default function AssetsPage() {
         salvage_value: assetForm.salvage_value || null,
         notes: assetFormNote || null,
         accessories_default: assetAccessoriesText || null,
+        doc_urls_json: assetDocs.length ? assetDocs : null,
       }),
     })
     const j = await res.json().catch(() => ({}))
@@ -446,6 +464,42 @@ export default function AssetsPage() {
               <input className="input" placeholder="Đơn vị mặc định"  value={assetForm.unit_text} onChange={(e) => setAssetForm((p) => ({ ...p, unit_text: e.target.value }))} />
               <input className="input" style={{ gridColumn: '1 / span 2' }} placeholder="Ghi chú" value={assetFormNote} onChange={(e) => setAssetFormNote(e.target.value)} />
               <input className="input" style={{ gridColumn: '1 / span 2' }} placeholder="Phụ kiện mặc định (phân tách bằng dấu phẩy)" value={assetAccessoriesText} onChange={(e) => setAssetAccessoriesText(e.target.value)} />
+              <div style={{ gridColumn: '1 / span 2', display: 'grid', gap: 6 }}>
+                <div style={{ fontSize: 12, color: 'var(--text3)' }}>Ảnh & tài liệu (hoá đơn, CO/CQ, bảo hành…)</div>
+                {assetDocs.length ? (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 6 }}>
+                    {assetDocs.map((d, i) => (
+                      <div key={d.url + i} style={{ display: 'flex', gap: 6, alignItems: 'center', padding: 6, border: '1px solid var(--border)', borderRadius: 6, background: 'var(--surface2)', minWidth: 0 }}>
+                        {mediaKind(d.url, d.mime_type) === 'image' ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={cldImageUrl(d.url, { width: 72, height: 72, crop: 'fill' })} alt="" style={{ width: 36, height: 36, objectFit: 'cover', borderRadius: 4, flexShrink: 0 }} />
+                        ) : (
+                          <span style={{ fontSize: 18, flexShrink: 0 }}>📄</span>
+                        )}
+                        <a href={d.url} target="_blank" rel="noreferrer" title={d.name} style={{ flex: 1, minWidth: 0, fontSize: 11.5, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name}</a>
+                        <a href={cldDownloadUrl(d.url, d.name)} title="Tải về" style={{ fontSize: 12, color: 'var(--text3)' }}>⬇</a>
+                        <button type="button" title="Bỏ khỏi tài sản" onClick={() => setAssetDocs((p) => p.filter((_, j) => j !== i))} style={{ background: 'none', border: 'none', color: 'var(--red)', cursor: 'pointer', fontSize: 13, padding: 0 }}>✕</button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                <FileUpload
+                  compact
+                  multiple
+                  label="+ Thêm ảnh/tài liệu"
+                  fields={{ purpose: 'asset_document', owner_type: 'asset', owner_id: editingAssetId || '' }}
+                  onUploaded={(files) => setAssetDocs((p) => [
+                    ...p,
+                    ...files.map((f) => ({
+                      url: String(f.file_url),
+                      name: String(f.file_name || f.display_name || 'file'),
+                      mime_type: f.mime_type || null,
+                      file_record_id: f.id ? String(f.id) : null,
+                    })),
+                  ])}
+                />
+                <div style={{ fontSize: 11, color: 'var(--text4)' }}>File được gắn vào tài sản khi bấm {editingAssetId ? 'Lưu sửa' : 'Tạo'}.</div>
+              </div>
               <div style={{ display: 'flex', gap: 8, gridColumn: '1 / span 2' }}>
                 <button className="btn-primary" onClick={saveAssetForm}>{editingAssetId ? 'Lưu sửa' : '+ Tạo'}</button>
                 {editingAssetId ? (

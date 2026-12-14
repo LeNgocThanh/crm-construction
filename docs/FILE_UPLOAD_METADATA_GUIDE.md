@@ -1,61 +1,51 @@
-# Luu tru file upload de tai su dung
+# Lưu trữ file upload (Cloudinary)
 
-## Muc tieu
-- Upload file 1 lan, luu metadata tap trung.
-- Gan lai file da upload cho nhieu module:
-- `project_documents` (hop dong, phu luc, ban ve...)
-- `project_diary_media` (anh/video nhat ky du an)
+Mọi file upload của hệ thống nằm trên Cloudinary. Không còn lưu file trên máy chủ (`public/uploads`) hay qua server webhook cũ.
 
-## Thanh phan moi
-- Bang `file_records` (nguon metadata file chung).
-- API upload proxy:
-- `POST /api/files/upload`
-- API danh sach file:
-- `GET /api/files`
+## Cấu hình
+Trong `.env` (xem `.env.example`):
+- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`: bắt buộc.
+- `CLOUDINARY_FOLDER_PREFIX`: thư mục gốc, mặc định `crm`.
 
-## Luong su dung de xuat
-1. Frontend goi `POST /api/files/upload` voi `multipart/form-data`:
-- `file` (bat buoc)
-- `purpose` (vd: `contract`, `diary_image`)
-- `owner_type`, `owner_id` (optional)
-- `tag` (optional)
-2. API proxy upload den `UPLOAD_API_URL` (default: `https://webhook.tidicons.online/api/upload`) voi bearer token `UPLOAD_API_TOKEN`.
-   Link GET file cong khai mac dinh theo base:
-   `https://webhook.tidicons.online/api/uploads/[filename]` (khong can token).
-   Neu API upload chi tra ve `filename`, he thong se tu tao `file_url` theo `UPLOAD_FILE_BASE`.
-3. API tao 1 ban ghi `file_records` va tra ve `file_record_id`.
-4. Khi tao tai lieu/nhat ky:
-- Gui `file_record_id` vao:
-  - `POST /api/projects/[id]/documents`
-  - `POST /api/projects/[id]/diary` (media item)
-- He thong tu dien `file_url`, `mime_type`, `size` tu `file_records` neu frontend khong truyen tay.
+Sau khi sửa `.env` phải khởi động lại server. Kiểm tra kết nối và dung lượng tại **Quản trị → Lưu trữ file (Cloudinary)** (`/settings/cloudinary`).
 
-## Y nghia cac truong chinh cua `file_records`
-- `storage_filename`: ten ky thuat dung de truy cap file that (uu tien unique, tranh trung)
-- `display_name`: ten hien thi cho nguoi dung (giu ten goc khi upload)
-- `purpose`: phan loai nghiep vu (contract, diary_image, estimate_attachment...)
-- `owner_type`, `owner_id`: "so huu logic" (project/customer/asset...)
-- `external_file_id`: id ben he thong upload ngoai (neu co)
-- `metadata_json`: payload goc tra ve tu upload service
-- `file_url`: link dung de render/download
+Giới hạn gói miễn phí (đã kiểm tra cả ở trình duyệt lẫn server): ảnh 10MB, video/âm thanh 100MB, file khác 10MB.
 
-## Luu y
-- Co the dung 1 file cho nhieu noi (khong can upload lai).
-- Khuyen nghi luon truyen `purpose` de sau nay bao cao de.
-- Neu can xoa logic, uu tien `is_active=false` thay vi xoa cung.
-- Co the set:
-  - `UPLOAD_API_URL` cho endpoint POST upload
-  - `UPLOAD_FILE_BASE` cho endpoint GET file (mac dinh: `https://webhook.tidicons.online/api/uploads`)
+## Thành phần
+- `src/lib/cloudinary.ts` (chỉ server): upload, xoá, đọc link, trạng thái tài khoản.
+- `src/lib/media-url.ts` (dùng được ở trình duyệt): ảnh thu nhỏ, ảnh bìa video, link tải về giữ tên file.
+- `src/lib/file-records.ts`: dọn file trên Cloudinary khi không còn nơi nào dùng.
+- `src/components/common/FileUpload.tsx`: nút/vùng kéo thả upload có thanh tiến trình.
+- `src/components/common/ImageUploadField.tsx`: ô chọn một ảnh (avatar, logo).
+- Bảng `file_records`: metadata chung của file.
 
-## Ghi chu them cho nhat ky du an
-- Media cua nhat ky hien tai duoc luu qua `project_diary_media` va render bang viewer noi bo full-screen trong `/projects/[id]/diary`.
-- Viewer nay la lop xem UI:
-  - click thumbnail de mo
-  - next / back / close
-  - `ArrowLeft`, `ArrowRight`, `Escape`
-- Metadata file van can luu ro `purpose` / `category` de sau nay co the tach:
-  - anh thi cong
-  - video thi cong
-  - anh loi
-  - bien ban nghiem thu
-  - tai lieu khac
+## API
+`POST /api/files/upload` (`multipart/form-data`):
+- `file` (bắt buộc)
+- `purpose`: vd. `project_document`, `diary_image`, `asset_document`, `asset_action`, `avatar`, `print_logo`
+- `owner_type` (`project` | `customer` | `asset` | `user`) và `owner_id`
+- `tag` (tuỳ chọn)
+
+Thư mục trên Cloudinary: `crm/<projects|customers|assets|users>/<owner_id>/<purpose>`; không có chủ sở hữu thì `crm/general/<purpose>`.
+
+Trả về `{ data: FileRecord }` gồm `id`, `file_url`, `file_name`, `mime_type`, `thumbnail_url`…
+
+Quyền: admin, manager, sales. Riêng avatar của chính mình thì mọi tài khoản đều upload được.
+
+`POST /api/upload-audio`: ghi âm cuộc gọi. Chuyển giọng nói thành chữ trước, thành công mới lưu vào `crm/customers/<id>/audio`.
+
+## Trường chính của `file_records`
+- `storage_provider = 'cloudinary'`
+- `external_file_id` = `storage_filename` = `public_id` trên Cloudinary
+- `bucket` = `resource_type` (`image` | `video` | `raw`)
+- `display_name`: tên gốc khi upload
+- `purpose`, `owner_type`, `owner_id`: phân loại nghiệp vụ
+- `metadata_json`: kích thước, định dạng, thời lượng…
+
+## Xoá file
+Khi bỏ hoặc xoá dữ liệu có file (tài liệu dự án, ảnh nhật ký, ảnh lỗi, tài liệu tài sản, avatar, logo, ghi âm), hệ thống kiểm tra xem còn nơi nào dùng file không. Nếu không còn thì xoá trên Cloudinary và đặt `file_records.is_active = false`.
+
+Một file có thể dùng ở nhiều nơi bằng cách gửi `file_record_id` (vd. `POST /api/projects/[id]/documents`) thay vì upload lại.
+
+## Nhật ký dự án
+Ảnh/video nhật ký lưu ở `project_diary_media`. Trang `/projects/[id]/diary` có viewer toàn màn hình (bấm ảnh để mở; `←` `→` `Esc`). Ảnh thu nhỏ do Cloudinary nén và cắt đúng cỡ, video có ảnh bìa.

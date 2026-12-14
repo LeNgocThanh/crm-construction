@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { Prisma } from '@prisma/client'
 import { requirePermission } from '@/lib/authz'
 import { PERMISSIONS } from '@/lib/permissions'
 import {
@@ -143,7 +144,7 @@ export async function POST(req: NextRequest) {
       acquisition_note: body?.acquisition_note ? String(body.acquisition_note) : null,
       co_number: body?.co_number ? String(body.co_number) : null,
       cq_number: body?.cq_number ? String(body.cq_number) : null,
-      doc_urls_json: body?.doc_urls_json ?? null,
+      doc_urls_json: body?.doc_urls_json ?? Prisma.DbNull,
       warranty_months: body?.warranty_months != null ? Number(body.warranty_months) : null,
       warranty_start_date: body?.warranty_start_date ? new Date(body.warranty_start_date) : null,
       warranty_end_date: body?.warranty_end_date ? new Date(body.warranty_end_date) : null,

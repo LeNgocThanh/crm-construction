@@ -3,6 +3,7 @@ import { requirePermission } from '@/lib/authz'
 import { PERMISSIONS } from '@/lib/permissions'
 import { db } from '@/lib/db'
 import { PRINT_BRAND_CONFIG_ID, getPrintBrandSettings } from '@/lib/print/service'
+import { releaseRemovedUrlsInBackground } from '@/lib/file-records'
 
 function normalizeColor(value: unknown, fallback: string) {
   const raw = String(value || '').trim()
@@ -41,6 +42,8 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: 'Thiếu tên thương hiệu hoặc tên pháp lý' }, { status: 400 })
   }
 
+  const logoBefore = await (db as any).printBrandConfig.findUnique({ where: { id: PRINT_BRAND_CONFIG_ID }, select: { logo_url: true } })
+
   const updated = await (db as any).printBrandConfig.upsert({
     where: { id: PRINT_BRAND_CONFIG_ID },
     update: {
@@ -76,6 +79,7 @@ export async function PUT(req: NextRequest) {
     },
   })
 
+  releaseRemovedUrlsInBackground(logoBefore?.logo_url, updated?.logo_url)
   const mapped = await getPrintBrandSettings()
   return NextResponse.json({
     data: {

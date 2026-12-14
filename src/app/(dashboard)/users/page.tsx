@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import type { User } from '@/types'
+import ImageUploadField from '@/components/common/ImageUploadField'
 
 type GroupOption = {
   id: string
@@ -207,8 +208,15 @@ function UserForm({
           <input className="input" value={form.job_title} onChange={(e) => setForm((f) => ({ ...f, job_title: e.target.value }))} />
         </div>
         <div style={{ marginBottom: 12 }}>
-          <label className="label">Avatar URL</label>
-          <input className="input" value={form.avatar_url} onChange={(e) => setForm((f) => ({ ...f, avatar_url: e.target.value }))} />
+          <label className="label">Ảnh đại diện</label>
+          <ImageUploadField
+            value={form.avatar_url}
+            onChange={(url) => setForm((f) => ({ ...f, avatar_url: url }))}
+            shape="circle"
+            size={56}
+            emptyText="Chưa có"
+            fields={{ purpose: 'avatar', owner_type: 'user', owner_id: initial?.id || '' }}
+          />
         </div>
       </div>
 

@@ -15,8 +15,6 @@ services:
       HOSTNAME: 0.0.0.0
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    volumes:
-      - app_uploads:/app/public/uploads
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:5555/login || exit 1"]
       interval: 30s
@@ -24,5 +22,3 @@ services:
       retries: 5
       start_period: 40s
 
-volumes:
-  app_uploads:

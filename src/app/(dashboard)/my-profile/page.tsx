@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import ImageUploadField from '@/components/common/ImageUploadField'
 
 type ProfileRef = {
   id: string
@@ -267,10 +268,17 @@ export default function MyProfilePage() {
                     </label>
                   </div>
 
-                  <label style={{ display: 'grid', gap: 6, marginBottom: 12 }}>
-                    <span style={{ fontSize: 12, color: 'var(--text3)' }}>Avatar URL</span>
-                    <input value={avatarUrl} onChange={(e) => setAvatarUrl(e.target.value)} placeholder="Nhap URL avatar" />
-                  </label>
+                  <div style={{ display: 'grid', gap: 6, marginBottom: 12 }}>
+                    <span style={{ fontSize: 12, color: 'var(--text3)' }}>Ảnh đại diện</span>
+                    <ImageUploadField
+                      value={avatarUrl}
+                      onChange={setAvatarUrl}
+                      shape="circle"
+                      size={64}
+                      emptyText="Chưa có"
+                      fields={{ purpose: 'avatar', owner_type: 'user', owner_id: profile?.id || '' }}
+                    />
+                  </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginBottom: 12 }}>
                     <InfoBox title="Tất cả nhóm" values={profile?.groups?.map((item) => item.name) || []} />

@@ -25,8 +25,6 @@ COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/next.config.js ./next.config.js
 COPY --from=builder /app/postcss.config.js ./postcss.config.js
 
-RUN mkdir -p public/uploads
-
 EXPOSE 5555
 
 CMD ["sh", "-c", "npx prisma db push && npx next start -H 0.0.0.0 -p ${PORT:-5555}"]

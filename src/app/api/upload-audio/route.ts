@@ -1,10 +1,17 @@
-// src/app/api/upload-audio/route.ts — V2.0 Prisma + local storage
+// src/app/api/upload-audio/route.ts — ghi âm cuộc gọi, lưu trên Cloudinary
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { transcribeAudio, extractFromText } from '@/lib/ai'
-import { uploadFile } from '@/lib/storage'
+import {
+  CloudinaryError,
+  assertWithinFreeLimit,
+  buildCloudinaryFolder,
+  deleteCloudinaryByUrl,
+  isCloudinaryConfigured,
+  uploadToCloudinary,
+} from '@/lib/cloudinary'
 import { createCareActivitySafe } from '@/lib/customer-care'
 import { createRequirementSnapshotSafe } from '@/lib/project-requirement-snapshots'
 
@@ -20,16 +27,41 @@ export async function POST(req: NextRequest) {
   if (!file || !customerId)
     return NextResponse.json({ error: 'Thiếu file audio hoặc customer_id' }, { status: 400 })
 
-  // 1. Upload file to local storage
-  const buffer = Buffer.from(await file.arrayBuffer())
-  const { path: filePath, url: fileUrl } = await uploadFile(buffer, file.name, 'audio')
+  if (!isCloudinaryConfigured())
+    return NextResponse.json({ error: 'Chưa cấu hình Cloudinary (CLOUDINARY_CLOUD_NAME / API_KEY / API_SECRET trong .env)' }, { status: 500 })
 
-  // 2. Transcribe via Groq Whisper
+  const buffer = Buffer.from(await file.arrayBuffer())
+  try {
+    assertWithinFreeLimit(buffer.length, 'video') // audio trên Cloudinary tính là video
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message }, { status: err instanceof CloudinaryError ? err.status : 400 })
+  }
+
+  // 1. Chuyển giọng nói → chữ trước, lỗi thì không tốn dung lượng upload
   let transcription: string
   try {
     transcription = await transcribeAudio(buffer, file.name)
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 422 })
+  }
+
+  // 2. Lưu file ghi âm lên Cloudinary: crm/customers/<id>/audio
+  let fileUrl: string
+  let filePath: string
+  try {
+    const up = await uploadToCloudinary(buffer, {
+      filename: file.name,
+      mimeType: file.type,
+      folder: buildCloudinaryFolder('customers', customerId, 'audio'),
+      resourceType: 'video',
+      tags: ['call_audio'],
+      context: { customer_id: customerId },
+    })
+    fileUrl = up.secure_url
+    filePath = up.public_id
+  } catch (err: any) {
+    const status = err instanceof CloudinaryError ? err.status : 502
+    return NextResponse.json({ error: `Không lưu được file ghi âm: ${err?.message || 'lỗi Cloudinary'}` }, { status })
   }
 
   // 3. Extract info via AI (Ollama/Gemini)
@@ -47,7 +79,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // 4. Save contact log + extracted fields
+  // 4. Save contact log + extracted fields (lỗi → dọn file vừa upload)
   const log = await db.contactLog.create({
     data: {
       customer_id:       customerId,
@@ -66,6 +98,9 @@ export async function POST(req: NextRequest) {
       ext_floor_area:    aiResult.floor_area    || null,
       ext_budget:        aiResult.estimated_budget ? BigInt(aiResult.estimated_budget) : null,
     },
+  }).catch(async (err) => {
+    await deleteCloudinaryByUrl(fileUrl)
+    throw err
   })
 
   await createRequirementSnapshotSafe({

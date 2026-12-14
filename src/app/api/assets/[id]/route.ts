@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { Prisma } from '@prisma/client'
 import { requireResourceAccess } from '@/lib/access-control'
 import { requirePermission } from '@/lib/authz'
 import { PERMISSIONS } from '@/lib/permissions'
+import { collectCloudinaryUrls, releaseRemovedUrlsInBackground, releaseUnusedFilesInBackground } from '@/lib/file-records'
 
 function toNumber(v: any): number | null {
   if (v === null || v === undefined || v === '') return null
@@ -65,7 +67,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const body = await req.json()
   const current = await db.asset.findUnique({
     where: { id: params.id },
-    select: { metadata_json: true },
+    select: { metadata_json: true, doc_urls_json: true },
   })
   if (!current) return NextResponse.json({ error: 'Khong tim thay asset' }, { status: 404 })
   const patch: any = {
@@ -86,7 +88,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     ...(body?.acquisition_note !== undefined ? { acquisition_note: body.acquisition_note ? String(body.acquisition_note) : null } : {}),
     ...(body?.co_number !== undefined ? { co_number: body.co_number ? String(body.co_number) : null } : {}),
     ...(body?.cq_number !== undefined ? { cq_number: body.cq_number ? String(body.cq_number) : null } : {}),
-    ...(body?.doc_urls_json !== undefined ? { doc_urls_json: body.doc_urls_json ?? null } : {}),
+    ...(body?.doc_urls_json !== undefined ? { doc_urls_json: body.doc_urls_json ?? Prisma.DbNull } : {}),
     ...(body?.warranty_months !== undefined ? { warranty_months: body.warranty_months != null ? Number(body.warranty_months) : null } : {}),
     ...(body?.warranty_start_date !== undefined ? { warranty_start_date: body.warranty_start_date ? new Date(body.warranty_start_date) : null } : {}),
     ...(body?.warranty_end_date !== undefined ? { warranty_end_date: body.warranty_end_date ? new Date(body.warranty_end_date) : null } : {}),
@@ -133,6 +135,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     })
     return row
   })
+  if (body?.doc_urls_json !== undefined) releaseRemovedUrlsInBackground(current.doc_urls_json, updated.doc_urls_json)
   return NextResponse.json({ data: serAsset(updated) })
 }
 
@@ -149,6 +152,14 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: 'Asset dang duoc gan, khong the xoa' }, { status: 400 })
   }
 
+  // Gom link file (tài liệu tài sản + đính kèm thao tác) trước khi xoá để dọn trên Cloudinary
+  const [assetFiles, events] = await Promise.all([
+    db.asset.findUnique({ where: { id: params.id }, select: { doc_urls_json: true } }),
+    db.assetLifecycleEvent.findMany({ where: { asset_id: params.id }, select: { metadata_json: true } }),
+  ])
+  const urls = collectCloudinaryUrls([assetFiles?.doc_urls_json ?? null, events.map((e) => e.metadata_json)])
+
   await db.asset.delete({ where: { id: params.id } })
+  if (urls.length) releaseUnusedFilesInBackground(urls.map((file_url) => ({ file_url })))
   return NextResponse.json({ ok: true })
 }

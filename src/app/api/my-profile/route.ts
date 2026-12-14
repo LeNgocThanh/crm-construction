@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requireAuth } from '@/lib/authz'
 import { mapUserPayload, USER_PROFILE_SELECT } from '@/lib/user-profiles'
+import { releaseRemovedUrlsInBackground } from '@/lib/file-records'
 
 export async function GET() {
   const auth = await requireAuth()
@@ -42,6 +43,10 @@ export async function PATCH(req: NextRequest) {
     if (existedEmail) return NextResponse.json({ error: 'Email da ton tai' }, { status: 409 })
   }
 
+  const before = avatarUrl !== undefined
+    ? await db.user.findUnique({ where: { id: auth.ctx.userId }, select: { avatar_url: true } })
+    : null
+
   const user = await db.user.update({
     where: { id: auth.ctx.userId },
     data: {
@@ -53,5 +58,6 @@ export async function PATCH(req: NextRequest) {
     select: USER_PROFILE_SELECT,
   })
 
+  if (before) releaseRemovedUrlsInBackground(before.avatar_url, user.avatar_url)
   return NextResponse.json({ data: mapUserPayload(user) })
 }

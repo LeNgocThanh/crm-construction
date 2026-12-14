@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { deleteFile } from '@/lib/storage'
+import { deleteCloudinaryByUrl } from '@/lib/cloudinary'
 import { createCareActivitySafe } from '@/lib/customer-care'
 import { hasPermission, requirePermission } from '@/lib/authz'
 import { PERMISSIONS } from '@/lib/permissions'
@@ -94,7 +94,7 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: 'Khong co quyen xoa' }, { status: 403 })
   }
 
-  if (log.audio_file_path) await deleteFile(log.audio_file_path)
+  if (log.audio_file_path) await deleteCloudinaryByUrl(log.audio_file_path)
 
   await db.contactLog.delete({ where: { id: params.id } })
   return NextResponse.json({ message: 'Da xoa' })

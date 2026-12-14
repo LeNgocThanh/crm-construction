@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs'
 import { requireAuth, requirePermission } from '@/lib/authz'
 import { PERMISSIONS } from '@/lib/permissions'
 import { mapUserPayload, USER_PROFILE_SELECT, derivePrimaryRoleKey } from '@/lib/user-profiles'
+import { releaseRemovedUrlsInBackground } from '@/lib/file-records'
 
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
   const auth = await requireAuth()
@@ -57,6 +58,10 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     })
     if (existedEmail) return NextResponse.json({ error: 'Email da ton tai' }, { status: 409 })
   }
+
+  const avatarBefore = data.avatar_url !== undefined
+    ? await db.user.findUnique({ where: { id: params.id }, select: { avatar_url: true } })
+    : null
 
   const user = await db.$transaction(async (tx) => {
     if (groupIds && canManageUsers) {
@@ -118,6 +123,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     })
   }
 
+  if (avatarBefore) releaseRemovedUrlsInBackground(avatarBefore.avatar_url, data.avatar_url)
   return NextResponse.json({ data: mapUserPayload(user) })
 }
 

@@ -1,6 +1,8 @@
 ﻿'use client'
 
 import { useEffect, useState } from 'react'
+import ImageUploadField from '@/components/common/ImageUploadField'
+import { cldImageUrl } from '@/lib/media-url'
 
 type PrintBrandData = {
   id: string
@@ -163,7 +165,13 @@ export default function PrintBrandSettingsPage() {
 
           <div style={{ marginBottom: 10 }}>
             <div style={{ fontSize: 12, color: 'var(--text3)', marginBottom: 4 }}>Logo URL</div>
-            <input className="input" placeholder="https://..." value={form.logoUrl || ''} onChange={(e) => setForm((p) => ({ ...p, logoUrl: e.target.value }))} />
+            <ImageUploadField
+              value={form.logoUrl || ''}
+              onChange={(url) => setForm((p) => ({ ...p, logoUrl: url }))}
+              emptyText="Chưa có logo"
+              hint="Nên dùng PNG nền trong suốt, tối đa 10MB"
+              fields={{ purpose: 'print_logo' }}
+            />
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginBottom: 10 }}>
@@ -224,7 +232,7 @@ export default function PrintBrandSettingsPage() {
               <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
                 <div style={{ width: 52, height: 52, borderRadius: 14, background: form.accentColor, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 18, overflow: 'hidden' }}>
                   {form.logoUrl ? (
-                    <img src={form.logoUrl} alt={form.brandName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <img src={cldImageUrl(form.logoUrl, { width: 240, crop: 'limit' })} alt={form.brandName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   ) : (
                     String(form.brandName || 'TI').slice(0, 2).toUpperCase()
                   )}
