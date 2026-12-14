@@ -20,6 +20,25 @@ const ser = (p: any) => ({
   payable_planned_30d: p?.payable_planned_30d ? Number(p.payable_planned_30d) : null,
 })
 
+export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+  const auth = await requireProjectAccess('read', params.id)
+  if (auth.error) return auth.error
+  if (!auth.ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+  const project = await db.constructionProject.findUnique({
+    where: { id: params.id },
+    include: { customer: { select: { id: true, full_name: true, phone_number: true, status: true } } },
+  })
+  if (!project) return NextResponse.json({ error: 'Không tìm thấy dự án' }, { status: 404 })
+
+  const statusMeta = await (db as any).projectStatus.findUnique({
+    where: { status_key: project.status },
+    select: { status_key: true, status_name: true, color_hex: true, is_terminal: true },
+  }).catch(() => null)
+
+  return NextResponse.json({ data: { ...ser(project), status_meta: statusMeta } })
+}
+
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
   const auth = await requireProjectAccess('write', params.id)
   if (auth.error || !auth.ctx) return auth.error

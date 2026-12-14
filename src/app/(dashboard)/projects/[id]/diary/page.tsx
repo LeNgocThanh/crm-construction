@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import { cldImageUrl, cldVideoPoster } from '@/lib/media-url'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { getUserDisplayName } from '@/lib/user-display'
 
@@ -858,20 +859,6 @@ export default function ProjectDiaryPage() {
 
   return (
     <div className="fade-up">
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
-        <div>
-          <div style={{ fontSize: 10, letterSpacing: 2, color: 'var(--text4)', marginBottom: 4 }}>DỰ ÁN / NHẬT KÝ</div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Nhật ký thi công</h1>
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <Link className="btn-ghost" href={`/projects/${projectId}/site-issues`}>Danh sách lỗi hiện trường</Link>
-          <Link className="btn-ghost" href={`/projects/${projectId}/overview`}>Mở overview</Link>
-          <Link className="btn-ghost" href={`/projects/${projectId}/operations`}>Mở vận hành</Link>
-          <Link className="btn-ghost" href={`/projects/${projectId}/diary/view`}>Mở timeline view</Link>
-          <Link className="btn-ghost" href={`/projects/${projectId}/diary/report`}>Báo cáo nhật ký</Link>
-        </div>
-      </div>
-
       <div className="card" style={{ padding: 12, marginBottom: 12 }}>
         <div style={{ fontWeight: 700, marginBottom: 8 }}>Tóm tắt nhanh bản ghi đang nhập</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6,minmax(120px,1fr))', gap: 8 }}>
@@ -1162,9 +1149,9 @@ export default function ProjectDiaryPage() {
                   return (
                     <div key={m.id} style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 6, opacity: kept ? 1 : 0.45 }}>
                       {isVideo ? (
-                        <video src={m.file_url} controls style={{ width: '100%', height: 100, objectFit: 'cover', borderRadius: 6 }} />
+                        <video src={m.file_url} poster={cldVideoPoster(m.file_url) || undefined} preload="metadata" controls style={{ width: '100%', height: 100, objectFit: 'cover', borderRadius: 6 }} />
                       ) : (
-                        <img src={m.file_url} alt={m.caption || 'media'} style={{ width: '100%', height: 100, objectFit: 'cover', borderRadius: 6 }} />
+                        <img src={cldImageUrl(m.file_url, { width: 320, height: 200, crop: 'fill' })} loading="lazy" alt={m.caption || 'media'} style={{ width: '100%', height: 100, objectFit: 'cover', borderRadius: 6 }} />
                       )}
                       <button
                         className="btn-ghost"
@@ -1487,7 +1474,7 @@ export default function ProjectDiaryPage() {
                               onClick={() => openMediaViewer(r.id, r.media || [], mediaIdx)}
                               style={{ display: 'block', width: '100%', padding: 0, border: 0, background: 'transparent', cursor: 'pointer' }}
                             >
-                              <video src={m.file_url} style={{ width: '100%', height: 80, objectFit: 'cover', borderRadius: 6 }} />
+                              <video src={m.file_url} poster={cldVideoPoster(m.file_url) || undefined} preload="metadata" style={{ width: '100%', height: 80, objectFit: 'cover', borderRadius: 6 }} />
                             </button>
                           </div>
                         ) : (
@@ -1498,7 +1485,7 @@ export default function ProjectDiaryPage() {
                               onClick={() => openMediaViewer(r.id, r.media || [], mediaIdx)}
                               style={{ display: 'block', width: '100%', padding: 0, border: 0, background: 'transparent', cursor: 'pointer' }}
                             >
-                              <img src={m.file_url} alt={m.caption || 'media'} style={{ width: '100%', height: 80, objectFit: 'cover', borderRadius: 6 }} />
+                              <img src={cldImageUrl(m.file_url, { width: 240, height: 160, crop: 'fill' })} loading="lazy" alt={m.caption || 'media'} style={{ width: '100%', height: 80, objectFit: 'cover', borderRadius: 6 }} />
                             </button>
                           </div>
                         )
@@ -1882,7 +1869,7 @@ export default function ProjectDiaryPage() {
                 return isVideo ? (
                   <video src={active.file_url} controls autoPlay style={{ maxWidth: '100%', maxHeight: 'calc(100vh - 180px)', borderRadius: 8, background: '#000' }} />
                 ) : (
-                  <img src={active.file_url} alt={active.caption || 'media'} style={{ maxWidth: '100%', maxHeight: 'calc(100vh - 180px)', objectFit: 'contain', borderRadius: 8 }} />
+                  <img src={cldImageUrl(active.file_url, { width: 1920, crop: 'limit' })} alt={active.caption || 'media'} style={{ maxWidth: '100%', maxHeight: 'calc(100vh - 180px)', objectFit: 'contain', borderRadius: 8 }} />
                 )
               })()}
             </div>

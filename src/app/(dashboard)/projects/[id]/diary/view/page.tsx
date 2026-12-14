@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { cldImageUrl, cldVideoPoster } from '@/lib/media-url'
 import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'next/navigation'
 
@@ -216,18 +217,10 @@ export default function ProjectDiaryTimelineViewPage() {
 
   return (
     <div className="fade-up">
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
         <div>
-          <div style={{ fontSize: 10, letterSpacing: 2, color: 'var(--text4)', marginBottom: 4 }}>DỰ ÁN / NHẬT KÝ / VIEW</div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Dòng thời gian nhật ký thi công</h1>
-          <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 4 }}>
-            Màn hình chỉ xem để lọc, đọc timeline, ảnh/video và nhân công theo thời gian
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <Link className="btn-ghost" href={`/projects/${projectId}/diary`}>Mở nhật ký thao tác</Link>
-          <Link className="btn-ghost" href={`/projects/${projectId}/diary/report`}>Mở báo cáo nhật ký</Link>
-          <Link className="btn-ghost" href={`/projects/${projectId}/overview`}>Mở overview</Link>
+          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Dòng thời gian nhật ký</h2>
+          <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 4, lineHeight: 1.5 }}>Chế độ chỉ xem: lọc theo thời gian, xem ảnh/video và nhân công.</div>
         </div>
       </div>
 
@@ -413,9 +406,9 @@ export default function ProjectDiaryTimelineViewPage() {
                         {kind === 'video' ? 'Video' : 'Ảnh'} | {media.category || 'other'}
                       </div>
                       {kind === 'video' ? (
-                        <video src={media.file_url} controls style={{ width: '100%', height: 120, objectFit: 'cover', borderRadius: 6 }} />
+                        <video src={media.file_url} poster={cldVideoPoster(media.file_url) || undefined} preload="metadata" controls style={{ width: '100%', height: 120, objectFit: 'cover', borderRadius: 6 }} />
                       ) : (
-                        <img src={media.file_url} alt={media.caption || 'media'} style={{ width: '100%', height: 120, objectFit: 'cover', borderRadius: 6 }} />
+                        <img src={cldImageUrl(media.file_url, { width: 400, height: 240, crop: 'fill' })} loading="lazy" alt={media.caption || 'media'} style={{ width: '100%', height: 120, objectFit: 'cover', borderRadius: 6 }} />
                       )}
                       <div style={{ fontSize: 12, marginTop: 6 }}>{media.caption || '(Không có ghi chú)'}</div>
                     </div>

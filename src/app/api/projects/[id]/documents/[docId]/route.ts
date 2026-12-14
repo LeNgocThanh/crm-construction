@@ -3,6 +3,7 @@ import { requirePermission } from '@/lib/authz'
 import { PERMISSIONS } from '@/lib/permissions'
 import { db } from '@/lib/db'
 import { createProjectTimelineEvent } from '@/lib/project-timeline'
+import { releaseUnusedFilesInBackground, type FileRef } from '@/lib/file-records'
 import {
   isValidProjectDocumentAccessLevel,
   isValidProjectDocumentScope,
@@ -106,11 +107,12 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string;
 
   const existing = await db.projectDocument.findFirst({
     where: { id: params.docId, project_id: params.id },
-    select: { id: true },
+    select: { id: true, file_record_id: true, file_url: true },
   })
   if (!existing) return NextResponse.json({ error: 'Khong tim thay tai lieu' }, { status: 404 })
 
   await db.projectDocument.delete({ where: { id: params.docId } })
+  releaseUnusedFilesInBackground([{ file_record_id: existing.file_record_id, file_url: existing.file_url }])
   const project = await db.constructionProject.findUnique({
     where: { id: params.id },
     select: { customer_id: true },

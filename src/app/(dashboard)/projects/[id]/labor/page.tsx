@@ -191,16 +191,12 @@ export default function ProjectLaborPage() {
 
   return (
     <div className="fade-up">
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start', marginBottom: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
         <div>
-          <div style={{ fontSize: 10, letterSpacing: 2, color: 'var(--text4)' }}>DỰ ÁN / NHÂN CÔNG</div>
-          <h1 style={{ margin: '4px 0 4px', fontSize: 22, fontWeight: 800 }}>{project?.project_name || 'Dự án'} - Danh sách mặc định</h1>
-          <div style={{ fontSize: 12, color: 'var(--text3)', lineHeight: 1.5 }}>
-            Chọn nhân công bằng tick để đưa vào danh sách mặc định của dự án. Mặc định chỉ hiện nhân công đang trống; bật "Hiện tất cả" nếu muốn dùng một người ở nhiều dự án.
-          </div>
+          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Danh sách nhân công mặc định</h2>
+          <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 4, lineHeight: 1.5 }}>Chọn nhân công bằng tick để đưa vào danh sách mặc định của dự án. Mặc định chỉ hiện nhân công đang trống; bật "Hiện tất cả" nếu muốn dùng một người ở nhiều dự án.</div>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          <Link className="btn-ghost" href={`/projects/${id}/overview`}>Tổng quan</Link>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <Link className="btn-ghost" href="/labor">Danh mục nhân công</Link>
           <Link className="btn-ghost" href="/labor/attendance">Chấm công / thanh toán</Link>
         </div>

@@ -7,12 +7,7 @@ import { requirePermission } from '@/lib/authz'
 import { PERMISSIONS } from '@/lib/permissions'
 
 function normalizeUploadUrl(url: string | null | undefined) {
-  const raw = String(url || '').trim()
-  if (!raw) return ''
-  const m = raw.match(/\/api\/uploads\/([^/?#]+)/i)
-  if (!m?.[1]) return raw
-  const base = String(process.env.FILE_URL || process.env.UPLOAD_FILE_BASE || 'https://webhook.tidicons.online/api/uploads').trim().replace(/\/+$/, '')
-  return `${base}/${m[1]}`
+  return String(url || '').trim()
 }
 
 function serMedia(m: any) {

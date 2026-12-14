@@ -644,15 +644,10 @@ export default function ProjectPlanningPage() {
 
   return (
     <div className="fade-up">
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
         <div>
-          <div style={{ fontSize: 10, letterSpacing: 2, color: 'var(--text4)' }}>KE HOACH DU AN</div>
-          <h1 style={{ margin: '4px 0 2px', fontSize: 22, fontWeight: 800 }}>Lập kế hoạch dự án</h1>
-          <div style={{ fontSize: 12, color: 'var(--text3)' }}>{ov.project_name || '-'} | {ov.customer?.full_name || '-'}</div>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <Link className="btn-ghost" href={`/projects/${id}/overview`}>Tổng quan</Link>
-          <Link className="btn-ghost" href={`/projects/${id}/operations`}>Vận hành</Link>
+          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Lập kế hoạch dự án</h2>
+          <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 4, lineHeight: 1.5 }}>Quản lý mốc tiến độ, kế hoạch vật tư và nhân công.</div>
         </div>
       </div>
 

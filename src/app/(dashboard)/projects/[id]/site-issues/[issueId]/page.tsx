@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { cldImageUrl, cldVideoPoster } from '@/lib/media-url'
 import { useParams, useRouter } from 'next/navigation'
 import { getUserDisplayLabel, getUserDisplayName } from '@/lib/user-display'
 
@@ -229,15 +230,13 @@ export default function ProjectSiteIssueDetailPage() {
 
   return (
     <div className="fade-up">
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
         <div>
-          <div style={{ fontSize: 10, letterSpacing: 2, color: 'var(--text4)', marginBottom: 4 }}>DỰ ÁN / QC - HSE</div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Chi tiết lỗi hiện trường</h1>
+          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Chi tiết lỗi hiện trường</h2>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn-ghost" type="button" onClick={() => router.back()}>Quay lại</button>
           <Link className="btn-ghost" href={`/projects/${projectId}/site-issues`}>Danh sách lỗi</Link>
-          <Link className="btn-ghost" href={`/projects/${projectId}/diary`}>Nhật ký</Link>
         </div>
       </div>
 
@@ -416,9 +415,9 @@ export default function ProjectSiteIssueDetailPage() {
                       style={{ display: 'block', width: '100%', padding: 0, border: 0, background: 'transparent', cursor: 'pointer', textAlign: 'left' }}
                     >
                       {(m.file_type || '').toLowerCase() === 'video' ? (
-                        <video src={m.file_url} style={{ width: '100%', height: 110, objectFit: 'cover', borderRadius: 6 }} />
+                        <video src={m.file_url} poster={cldVideoPoster(m.file_url) || undefined} preload="metadata" style={{ width: '100%', height: 110, objectFit: 'cover', borderRadius: 6 }} />
                       ) : (
-                        <img src={m.file_url} alt={m.caption || 'issue media'} style={{ width: '100%', height: 110, objectFit: 'cover', borderRadius: 6 }} />
+                        <img src={cldImageUrl(m.file_url, { width: 320, height: 220, crop: 'fill' })} loading="lazy" alt={m.caption || 'issue media'} style={{ width: '100%', height: 110, objectFit: 'cover', borderRadius: 6 }} />
                       )}
                       <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 4 }}>{m.caption || 'Tệp hiện trường'}</div>
                     </button>
@@ -476,7 +475,7 @@ export default function ProjectSiteIssueDetailPage() {
                     return isVideo ? (
                       <video src={active.file_url} controls autoPlay style={{ maxWidth: '100%', maxHeight: 'calc(100vh - 180px)', borderRadius: 8, background: '#000' }} />
                     ) : (
-                      <img src={active.file_url} alt={active.caption || 'issue media'} style={{ maxWidth: '100%', maxHeight: 'calc(100vh - 180px)', objectFit: 'contain', borderRadius: 8 }} />
+                      <img src={cldImageUrl(active.file_url, { width: 1920, crop: 'limit' })} alt={active.caption || 'issue media'} style={{ maxWidth: '100%', maxHeight: 'calc(100vh - 180px)', objectFit: 'contain', borderRadius: 8 }} />
                     )
                   })()}
                 </div>

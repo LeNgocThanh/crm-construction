@@ -154,14 +154,9 @@ export default function ProjectSiteIssuesPage() {
 
   return (
     <div className="fade-up">
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
         <div>
-          <div style={{ fontSize: 10, letterSpacing: 2, color: 'var(--text4)', marginBottom: 4 }}>DỰ ÁN / QC - HSE</div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Lỗi hiện trường / Punch list</h1>
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <Link className="btn-ghost" href={`/projects/${projectId}/diary`}>Về nhật ký</Link>
-          <Link className="btn-ghost" href={`/projects/${projectId}/overview`}>Mở overview</Link>
+          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Lỗi hiện trường (punch list)</h2>
         </div>
       </div>
 

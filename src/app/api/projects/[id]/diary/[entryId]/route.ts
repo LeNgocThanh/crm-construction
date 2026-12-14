@@ -5,14 +5,10 @@ import { db } from '@/lib/db'
 import { createProjectTimelineEvent } from '@/lib/project-timeline'
 import { parseOptionalString } from '@/lib/labor/server'
 import { getLockedDiaryAttendances } from '@/lib/labor/attendance-payment-lock'
+import { releaseUnusedFilesInBackground, type FileRef } from '@/lib/file-records'
 
 function normalizeUploadUrl(url: string | null | undefined) {
-  const raw = String(url || '').trim()
-  if (!raw) return ''
-  const m = raw.match(/\/api\/uploads\/([^/?#]+)/i)
-  if (!m?.[1]) return raw
-  const base = String(process.env.FILE_URL || process.env.UPLOAD_FILE_BASE || 'https://webhook.tidicons.online/api/uploads').trim().replace(/\/+$/, '')
-  return `${base}/${m[1]}`
+  return String(url || '').trim()
 }
 
 function computeRiskFlag(qualityStatus: string | null | undefined, safetyStatus: string | null | undefined) {
@@ -154,18 +150,19 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     }
   }
 
+  const removedMedia: FileRef[] = []
   const updated = await db.$transaction(async (tx) => {
     const row = await (tx as any).projectDiaryEntry.update({ where: { id: entryId }, data: patch })
     const hasMediaPatch = body?.media_keep_ids !== undefined || body?.media_new !== undefined
     if (hasMediaPatch) {
       const keepIds = Array.isArray(body?.media_keep_ids) ? body.media_keep_ids.map((x: any) => String(x || '').trim()).filter(Boolean) : null
       if (keepIds) {
-        await (tx as any).projectDiaryMedia.deleteMany({
-          where: {
-            diary_entry_id: entryId,
-            ...(keepIds.length ? { id: { notIn: keepIds } } : {}),
-          },
-        })
+        const mediaWhere = {
+          diary_entry_id: entryId,
+          ...(keepIds.length ? { id: { notIn: keepIds } } : {}),
+        }
+        removedMedia.push(...await (tx as any).projectDiaryMedia.findMany({ where: mediaWhere, select: { file_record_id: true, file_url: true } }))
+        await (tx as any).projectDiaryMedia.deleteMany({ where: mediaWhere })
       }
       const mediaNew = Array.isArray(body?.media_new) ? body.media_new : []
       for (let i = 0; i < mediaNew.length; i++) {
@@ -234,6 +231,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     actor_user_id: String(session.user.id || '') || null,
   })
 
+  if (removedMedia.length) releaseUnusedFilesInBackground(removedMedia)
   return NextResponse.json({ data: updated })
 }
 
@@ -252,7 +250,12 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string;
     return NextResponse.json({ error: `Nhat ky nay co cham cong da phat sinh thanh toan (${names}). Khong the xoa.` }, { status: 409 })
   }
 
+  const entryMedia: FileRef[] = await (db as any).projectDiaryMedia.findMany({
+    where: { diary_entry_id: entryId },
+    select: { file_record_id: true, file_url: true },
+  })
   await (db as any).projectDiaryEntry.delete({ where: { id: entryId } })
+  if (entryMedia.length) releaseUnusedFilesInBackground(entryMedia)
 
   const project = await db.constructionProject.findUnique({ where: { id: projectId }, select: { customer_id: true } })
   await createProjectTimelineEvent({

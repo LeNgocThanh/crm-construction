@@ -403,18 +403,12 @@ export default function ProjectOperationsPage() {
 
   return (
     <div className="fade-up">
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
         <div>
-          <div style={{ fontSize: 10, letterSpacing: 2, color: 'var(--text4)' }}>PROJECT OPERATIONS</div>
-          <h1 style={{ margin: '4px 0 2px', fontSize: 22, fontWeight: 800 }}>Vận hành dự án</h1>
-          <div style={{ fontSize: 12, color: 'var(--text3)' }}>
-            {data?.overview?.project_name || '-'} | {data?.overview?.customer?.full_name || '-'}
-          </div>
+          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Vận hành dự án</h2>
+          <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 4, lineHeight: 1.5 }}>Xuất kho, phân bổ, mua trực tiếp và vật tư đang có tại công trình.</div>
         </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-          <Link className="btn-ghost" href={`/projects/${id}/planning`}>Mở planning</Link>
-          <Link className="btn-ghost" href={`/projects/${id}/overview`}>Mở overview</Link>
-          <Link className="btn-ghost" href={`/projects/${id}/diary`}>Mở nhật ký</Link>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <Link className="btn-ghost" href="/inventory/transactions">Phiếu kho</Link>
         </div>
       </div>
@@ -499,8 +493,17 @@ export default function ProjectOperationsPage() {
                   Item vật tư: {rowsWithQty.length} | Tổng dự kiến: {fmtMoney(total)}{String(p?.id || '') === activeMaterialPlanId ? ' | Đang vận hành' : ''}
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--text3)', marginBottom: 8 }}>
-                  Du: {summaryByPlan[p.id]?.enough_items || 0} | Thieu: {shortageCount} | Thua: {excessCount}
+                  Đủ: {summaryByPlan[p.id]?.enough_items || 0} | Thiếu: {shortageCount} | Thừa: {excessCount}
                 </div>
+                {shortageCount > 0 ? (
+                  <a
+                    className="btn-ghost"
+                    style={{ display: 'inline-block', marginBottom: 8 }}
+                    href={`/inventory/purchases?new=request&source=project_plan&plan_id=${p.id}&warehouse_id=${encodeURIComponent(String(warehouseByPlan[p.id] || warehouseOptions[0]?.id || ''))}`}
+                  >
+                    Đề nghị mua phần còn thiếu
+                  </a>
+                ) : null}
                 {shortageCount > 0 ? (
                   <div style={{ border: '1px dashed var(--border2)', borderRadius: 8, padding: 8, marginBottom: 8 }}>
                     <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>Phân bổ từ tồn dự án (không qua kho)</div>

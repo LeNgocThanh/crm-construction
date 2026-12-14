@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import { cldImageUrl, cldVideoPoster } from '@/lib/media-url'
 import { useParams } from 'next/navigation'
 
 function fmtDate(s?: string | null) {
@@ -56,8 +57,7 @@ export default function ProjectDiaryReportPage() {
     <div className="fade-up">
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
         <div>
-          <div style={{ fontSize: 10, letterSpacing: 2, color: 'var(--text4)' }}>DỰ ÁN / BÁO CÁO NHẬT KÝ</div>
-          <h1 style={{ margin: '4px 0 2px', fontSize: 22, fontWeight: 800 }}>Báo cáo nhật ký thi công</h1>
+          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Báo cáo nhật ký thi công</h2>
           <div style={{ fontSize: 12, color: 'var(--text3)' }}>
             Từ {fmtDate(data?.from)} đến {fmtDate(data?.to)}
           </div>
@@ -74,8 +74,6 @@ export default function ProjectDiaryReportPage() {
               <input className="input" type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
             </>
           ) : null}
-          <Link className="btn-ghost" href={`/projects/${projectId}/diary`}>Mở nhật ký</Link>
-          <Link className="btn-ghost" href={`/projects/${projectId}/overview`}>Mở overview</Link>
           <button className="btn-ghost" onClick={() => window.print()}>In / PDF</button>
         </div>
       </div>
@@ -167,7 +165,7 @@ export default function ProjectDiaryReportPage() {
                       return (
                         <div key={m.id} style={{ border: '1px solid var(--border)', borderRadius: 6, padding: 4 }}>
                           <div style={{ fontSize: 10, color: 'var(--text3)', marginBottom: 2 }}>{m.is_before_after ? 'Before/After' : (m.category || 'other')}</div>
-                          {isVideo ? <video src={m.file_url} controls style={{ width: '100%', height: 80, objectFit: 'cover', borderRadius: 6 }} /> : <img src={m.file_url} alt={m.caption || 'media'} style={{ width: '100%', height: 80, objectFit: 'cover', borderRadius: 6 }} />}
+                          {isVideo ? <video src={m.file_url} poster={cldVideoPoster(m.file_url) || undefined} preload="metadata" controls style={{ width: '100%', height: 80, objectFit: 'cover', borderRadius: 6 }} /> : <img src={cldImageUrl(m.file_url, { width: 240, height: 160, crop: 'fill' })} loading="lazy" alt={m.caption || 'media'} style={{ width: '100%', height: 80, objectFit: 'cover', borderRadius: 6 }} />}
                         </div>
                       )
                     })}

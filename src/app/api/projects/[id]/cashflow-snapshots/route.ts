@@ -94,7 +94,9 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     const materialLedger = await (db as any).projectMaterialLedger.findMany({
       where: {
         project_id: params.id,
-        direction: { in: ['consume', 'out'] },
+        // Chi phí vật tư thực tế = phần đã dùng / hư hỏng tại công trình (vật tư "tính chi phí khi xuất" tự ghi dùng ngay).
+        // Dòng 'out' là vật tư rời công trình (trả kho / chuyển công trình khác) nên không tính chi phí.
+        direction: 'consume',
       },
       select: { line_total: true },
     })

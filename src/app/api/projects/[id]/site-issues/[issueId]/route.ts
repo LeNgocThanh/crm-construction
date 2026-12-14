@@ -5,6 +5,7 @@ import { PERMISSIONS } from '@/lib/permissions'
 import { createProjectTimelineEvent } from '@/lib/project-timeline'
 import { normalizeUploadUrl, serializeProjectSiteIssue } from '@/lib/project-site-issues'
 import { createUserNotification } from '@/lib/user-notifications'
+import { releaseUnusedFilesInBackground, type FileRef } from '@/lib/file-records'
 
 function parseDate(value: any) {
   if (!value) return null
@@ -97,18 +98,19 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const mediaNew = Array.isArray(body?.media_new) ? body.media_new : []
   const mediaKeepIds = Array.isArray(body?.media_keep_ids) ? body.media_keep_ids.map((x: any) => String(x || '').trim()).filter(Boolean) : null
 
+  const removedMedia: FileRef[] = []
   const updated = await db.$transaction(async (tx) => {
     const row = await (tx as any).projectSiteIssue.update({
       where: { id: issueId },
       data: patch,
     })
     if (mediaKeepIds) {
-      await (tx as any).projectSiteIssueMedia.deleteMany({
-        where: {
-          issue_id: issueId,
-          ...(mediaKeepIds.length ? { id: { notIn: mediaKeepIds } } : {}),
-        },
-      })
+      const mediaWhere = {
+        issue_id: issueId,
+        ...(mediaKeepIds.length ? { id: { notIn: mediaKeepIds } } : {}),
+      }
+      removedMedia.push(...await (tx as any).projectSiteIssueMedia.findMany({ where: mediaWhere, select: { file_record_id: true, file_url: true } }))
+      await (tx as any).projectSiteIssueMedia.deleteMany({ where: mediaWhere })
     }
     for (let i = 0; i < mediaNew.length; i++) {
       const m = mediaNew[i]
@@ -209,5 +211,6 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     }
   }
 
+  if (removedMedia.length) releaseUnusedFilesInBackground(removedMedia)
   return NextResponse.json({ data: serializeProjectSiteIssue(row) })
 }
