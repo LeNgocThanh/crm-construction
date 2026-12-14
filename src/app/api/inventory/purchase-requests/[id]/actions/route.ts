@@ -2,98 +2,46 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requirePermission } from '@/lib/authz'
 import { PERMISSIONS } from '@/lib/permissions'
-import { serializePurchaseRequest } from '@/lib/inventory/purchases'
+import { PurchaseError, REQUEST_INCLUDE, purchaseErrorResponse, serializePurchaseRequest } from '@/lib/inventory/purchases'
+
+/** Thao tác → trạng thái được phép + thông báo khi sai trạng thái. */
+const RULES: Record<string, { from: string[]; error: string }> = {
+  submit: { from: ['draft'], error: 'Chỉ được trình duyệt từ trạng thái nháp' },
+  approve: { from: ['draft', 'submitted'], error: 'Chỉ được duyệt đề nghị đang chờ hoặc còn nháp' },
+  reject: { from: ['submitted', 'approved'], error: 'Chỉ được từ chối đề nghị đã trình hoặc đã duyệt' },
+  reopen: { from: ['submitted', 'rejected'], error: 'Chỉ đưa về nháp được đề nghị đang chờ hoặc bị từ chối' },
+  cancel: { from: ['draft', 'submitted', 'approved', 'rejected'], error: 'Đề nghị đã lên đơn mua hoặc đã hủy, không hủy được' },
+}
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const auth = await requirePermission(PERMISSIONS.inventoryManage)
   if (auth.error) return auth.error
-  const sessionUser: any = (auth.ctx as any)?.session?.user || null
+  const actor = auth.ctx!.username || auth.ctx!.userId
 
   const body = await req.json().catch(() => ({}))
   const action = String(body?.action || '').trim().toLowerCase()
-  const existing = await (db as any).inventoryPurchaseRequest.findUnique({
-    where: { id: params.id },
-    include: {
-      warehouse: { select: { id: true, warehouse_code: true, warehouse_name: true } },
-      supplier: { select: { id: true, supplier_code: true, supplier_name: true } },
-      items: true,
-      purchase_orders: { select: { id: true, order_code: true, status: true } },
-    },
-  })
-  if (!existing) return NextResponse.json({ error: 'Không tìm thấy đề nghị mua' }, { status: 404 })
+  const rule = RULES[action]
+  if (!rule) return NextResponse.json({ error: 'Thao tác không hợp lệ' }, { status: 400 })
 
-  if (action === 'submit') {
-    if (existing.status !== 'draft') return NextResponse.json({ error: 'Chỉ được trình duyệt từ trạng thái nháp' }, { status: 400 })
-    const updated = await (db as any).inventoryPurchaseRequest.update({
-      where: { id: params.id },
-      data: { status: 'submitted' },
-      include: {
-        warehouse: { select: { id: true, warehouse_code: true, warehouse_name: true } },
-        supplier: { select: { id: true, supplier_code: true, supplier_name: true } },
-        items: true,
-        purchase_orders: { select: { id: true, order_code: true, status: true } },
-      },
-    })
-    return NextResponse.json({ data: serializePurchaseRequest(updated) })
+  try {
+    const existing = await db.inventoryPurchaseRequest.findUnique({ where: { id: params.id } })
+    if (!existing) throw new PurchaseError('Không tìm thấy đề nghị mua', 404)
+    const reason = body?.reason ? String(body.reason).trim() : ''
+    if (action === 'reject' && !reason) throw new PurchaseError('Ghi lý do từ chối')
+    const now = new Date()
+    const changes: Record<string, any> = {
+      submit: { status: 'submitted' },
+      approve: { status: 'approved', approved_by: actor, approved_at: now },
+      reject: { status: 'rejected', rejected_by: actor, rejected_at: now, note: [existing.note, `Lý do từ chối: ${reason}`].filter(Boolean).join(' · ') },
+      reopen: { status: 'draft' },
+      cancel: { status: 'cancelled', cancelled_by: actor, cancelled_at: now },
+    }
+    // Điều kiện trạng thái nằm ngay trong câu cập nhật để hai người bấm cùng lúc không đè nhau
+    const changed = await db.inventoryPurchaseRequest.updateMany({ where: { id: params.id, status: { in: rule.from } }, data: changes[action] })
+    if (!changed.count) throw new PurchaseError(rule.error)
+    const row = await db.inventoryPurchaseRequest.findUnique({ where: { id: params.id }, include: REQUEST_INCLUDE })
+    return NextResponse.json({ data: serializePurchaseRequest(row) })
+  } catch (err) {
+    return purchaseErrorResponse(err)
   }
-
-  if (action === 'approve') {
-    if (!['submitted', 'draft'].includes(String(existing.status || ''))) return NextResponse.json({ error: 'Chỉ được duyệt đề nghị đang chờ hoặc còn nháp' }, { status: 400 })
-    const updated = await (db as any).inventoryPurchaseRequest.update({
-      where: { id: params.id },
-      data: {
-        status: 'approved',
-        approved_by: sessionUser?.username || sessionUser?.id || null,
-        approved_at: new Date(),
-      },
-      include: {
-        warehouse: { select: { id: true, warehouse_code: true, warehouse_name: true } },
-        supplier: { select: { id: true, supplier_code: true, supplier_name: true } },
-        items: true,
-        purchase_orders: { select: { id: true, order_code: true, status: true } },
-      },
-    })
-    return NextResponse.json({ data: serializePurchaseRequest(updated) })
-  }
-
-  if (action === 'reject') {
-    if (!['submitted', 'approved'].includes(String(existing.status || ''))) return NextResponse.json({ error: 'Chỉ được từ chối đề nghị đã trình hoặc đã duyệt' }, { status: 400 })
-    const updated = await (db as any).inventoryPurchaseRequest.update({
-      where: { id: params.id },
-      data: {
-        status: 'rejected',
-        rejected_by: sessionUser?.username || sessionUser?.id || null,
-        rejected_at: new Date(),
-      },
-      include: {
-        warehouse: { select: { id: true, warehouse_code: true, warehouse_name: true } },
-        supplier: { select: { id: true, supplier_code: true, supplier_name: true } },
-        items: true,
-        purchase_orders: { select: { id: true, order_code: true, status: true } },
-      },
-    })
-    return NextResponse.json({ data: serializePurchaseRequest(updated) })
-  }
-
-  if (action === 'cancel') {
-    if (existing.status === 'ordered') return NextResponse.json({ error: 'Đề nghị đã chuyển thành đơn mua, không thể hủy trực tiếp' }, { status: 400 })
-    if (existing.status === 'cancelled') return NextResponse.json({ error: 'Đề nghị này đã hủy' }, { status: 400 })
-    const updated = await (db as any).inventoryPurchaseRequest.update({
-      where: { id: params.id },
-      data: {
-        status: 'cancelled',
-        cancelled_by: sessionUser?.username || sessionUser?.id || null,
-        cancelled_at: new Date(),
-      },
-      include: {
-        warehouse: { select: { id: true, warehouse_code: true, warehouse_name: true } },
-        supplier: { select: { id: true, supplier_code: true, supplier_name: true } },
-        items: true,
-        purchase_orders: { select: { id: true, order_code: true, status: true } },
-      },
-    })
-    return NextResponse.json({ data: serializePurchaseRequest(updated) })
-  }
-
-  return NextResponse.json({ error: 'Action không hợp lệ' }, { status: 400 })
 }

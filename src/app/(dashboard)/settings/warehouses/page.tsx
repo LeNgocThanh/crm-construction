@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import SiteTrackingPanel from '@/components/inventory/SiteTrackingPanel'
 
 type Warehouse = {
   id: string
@@ -27,7 +28,7 @@ function emptyForm() {
 
 export default function WarehousesPage() {
   const [rows, setRows] = useState<Warehouse[]>([])
-  const [regionOptions, setRegionOptions] = useState<RegionOption[]>([{ code: 'ALL', name: 'ALL - Toan quoc' }])
+  const [regionOptions, setRegionOptions] = useState<RegionOption[]>([{ code: 'ALL', name: 'Toàn quốc' }])
   const [editingId, setEditingId] = useState('')
   const [form, setForm] = useState(emptyForm())
   const [toast, setToast] = useState('')
@@ -48,7 +49,7 @@ export default function WarehousesPage() {
     const j = await res.json().catch(() => ({}))
     const regions = Array.isArray(j?.data) ? j.data : []
     setRegionOptions([
-      { code: 'ALL', name: 'ALL - Toan quoc' },
+      { code: 'ALL', name: 'Toàn quốc' },
       ...regions
         .map((x: any) => ({ code: String(x.code || ''), name: String(x.name || x.code || '') }))
         .filter((x: RegionOption) => x.code),
@@ -122,7 +123,7 @@ export default function WarehousesPage() {
   return (
     <div className="fade-up">
       <div style={{ marginBottom: 12 }}>
-        <div style={{ fontSize: 10, color: 'var(--text4)', letterSpacing: 2, marginBottom: 4 }}>WAREHOUSE SETTINGS</div>
+        <div style={{ fontSize: 10, color: 'var(--text4)', letterSpacing: 2, marginBottom: 4 }}>CẤU HÌNH</div>
         <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Cấu hình kho</h1>
       </div>
 
@@ -132,7 +133,7 @@ export default function WarehousesPage() {
           <input className="input" placeholder="Mã kho" value={form.warehouse_code} onChange={(e) => setForm((p) => ({ ...p, warehouse_code: e.target.value }))} />
           <input className="input" placeholder="Tên kho" value={form.warehouse_name} onChange={(e) => setForm((p) => ({ ...p, warehouse_name: e.target.value }))} />
           <select className="select" value={form.region_code} onChange={(e) => setForm((p) => ({ ...p, region_code: e.target.value }))}>
-            <option value="">(Khong chon vung)</option>
+            <option value="">(Không chọn vùng)</option>
             {regionOptionsFor(form.region_code).map((r) => (
               <option key={r.code} value={r.code}>
                 {r.code} - {r.name}
@@ -151,7 +152,7 @@ export default function WarehousesPage() {
 
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr .8fr 1fr 1fr auto', gap: 8, padding: '10px 12px', borderBottom: '1px solid var(--border)', fontSize: 11, color: 'var(--text3)', fontWeight: 700 }}>
-          <div>MÃ KHO</div><div>TÊN KHO</div><div>VÙNG</div><div>QL KHO</div><div>SĐT</div><div />
+          <div>MÃ KHO</div><div>TÊN KHO</div><div>VÙNG</div><div>QUẢN LÝ KHO</div><div>SĐT</div><div />
         </div>
         {rows.map((x) => (
           <div key={x.id} style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr .8fr 1fr 1fr auto', gap: 8, padding: '9px 12px', borderBottom: '1px solid var(--border)', opacity: x.is_active ? 1 : 0.5 }}>
@@ -167,6 +168,8 @@ export default function WarehousesPage() {
           </div>
         ))}
       </div>
+
+      <SiteTrackingPanel />
 
       {toast ? (
         <div style={{ position: 'fixed', right: 20, bottom: 20, background: 'var(--surface)', border: '1px solid var(--border2)', borderRadius: 8, padding: '8px 12px', zIndex: 9999 }}>

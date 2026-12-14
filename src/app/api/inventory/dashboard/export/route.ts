@@ -24,8 +24,8 @@ function formatDateTime(value?: string | Date | null) {
 
 function riskKindLabel(value?: string | null) {
   switch (value) {
-    case 'price_spike': return 'Tang gia manh'
-    case 'delivery_delay': return 'Giao hang cham'
+    case 'price_spike': return 'Tăng giá mạnh'
+    case 'delivery_delay': return 'Giao hàng chậm'
     default: return value || '-'
   }
 }
@@ -34,7 +34,7 @@ function buildTable(headers: string[], rows: string[][]) {
   const head = `<tr>${headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr>`
   const body = rows.length
     ? rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')
-    : `<tr><td colspan="${headers.length}">Khong co du lieu</td></tr>`
+    : `<tr><td colspan="${headers.length}">Không có dữ liệu</td></tr>`
   return `<table><thead>${head}</thead><tbody>${body}</tbody></table>`
 }
 
@@ -50,13 +50,13 @@ export async function GET(req: NextRequest) {
   })
 
   const summaryRows = [
-    ['Vat tu duoi min', String(data.summary.low_stock_count || 0)],
-    ['Phieu draft de lau', String(data.summary.aging_draft_count || 0)],
-    ['Vat tu lau khong bien dong', String(data.summary.stale_stock_count || 0)],
-    ['Gia nhap tang manh', String(data.summary.price_spike_count || 0)],
-    ['Vat tu sap thieu theo du an', String(data.summary.project_demand_risk_count || 0)],
-    ['Phieu xuat nhap du an chua ghi so', String(data.summary.project_issue_draft_count || 0)],
-    ['Canh bao theo NCC', String(data.summary.supplier_risk_count || 0)],
+    ['Vật tư dưới mức tối thiểu', String(data.summary.low_stock_count || 0)],
+    ['Phiếu nháp để lâu', String(data.summary.aging_draft_count || 0)],
+    ['Vật tư lâu không biến động', String(data.summary.stale_stock_count || 0)],
+    ['Giá nhập tăng mạnh', String(data.summary.price_spike_count || 0)],
+    ['Vật tư sắp thiếu theo dự án', String(data.summary.project_demand_risk_count || 0)],
+    ['Phiếu xuất nhập dự án chưa ghi sổ', String(data.summary.project_issue_draft_count || 0)],
+    ['Cảnh báo theo NCC', String(data.summary.supplier_risk_count || 0)],
   ]
 
   const lowStockRows = data.low_stock_rows.map((row: any) => [
@@ -79,7 +79,7 @@ export async function GET(req: NextRequest) {
   ])
 
   const priceRows = data.price_spike_rows.map((row: any) => [
-    row.supplier_name || 'Khong gan NCC',
+    row.supplier_name || 'Không gắn NCC',
     row.warehouse_name || '-',
     row.material_name || row.material_key || '',
     row.material_key || '',
@@ -104,17 +104,17 @@ export async function GET(req: NextRequest) {
     row.material_key || '',
     `${Number(row.shortage_qty || 0).toLocaleString('vi-VN')} ${row.item_unit || ''}`.trim(),
     `${Number(row.available_stock_qty || 0).toLocaleString('vi-VN')} ${row.item_unit || ''}`.trim(),
-    row.risk_level === 'critical' ? 'Khong du ton' : 'Sap thieu',
+    row.risk_level === 'critical' ? 'Không đủ tồn' : 'Sắp thiếu',
   ])
 
   const supplierRows = (data as any).supplier_risk_rows?.map((row: any) => [
-    row.supplier_name || 'Khong gan NCC',
+    row.supplier_name || 'Không gắn NCC',
     riskKindLabel(row.risk_kind),
     row.material_name || '-',
     row.reference_code || '-',
     row.detail_text || '-',
     formatDateTime(row.event_at),
-    row.severity === 'critical' ? 'Can gap' : 'Can xu ly',
+    row.severity === 'critical' ? 'Cần gấp' : 'Cần xử lý',
   ]) || []
 
   const html = `
@@ -132,23 +132,23 @@ export async function GET(req: NextRequest) {
       </style>
     </head>
     <body>
-      <h1>${escapeHtml('Bao cao canh bao van hanh kho')}</h1>
-      <div class="meta">Kho: ${escapeHtml(data.filters.warehouse_id || 'Tat ca')} | Tu ngay: ${escapeHtml(formatDateTime(data.filters.date_from))} | Den ngay: ${escapeHtml(formatDateTime(data.filters.date_to))}</div>
+      <h1>${escapeHtml('Báo cáo cảnh báo vận hành kho')}</h1>
+      <div class="meta">Kho: ${escapeHtml(data.filters.warehouse_id || 'Tất cả')} | Tu ngay: ${escapeHtml(formatDateTime(data.filters.date_from))} | Den ngay: ${escapeHtml(formatDateTime(data.filters.date_to))}</div>
       <div class="meta">Xuat luc: ${escapeHtml(new Date().toLocaleString('vi-VN'))}</div>
-      <h2>Tong hop canh bao</h2>
-      ${buildTable(['Chi so', 'Gia tri'], summaryRows)}
-      <h2>Vat tu duoi min</h2>
-      ${buildTable(['Kho', 'Vat tu', 'Ma vat tu', 'Ton', 'Min', 'Kha dung', 'Gia tri ton'], lowStockRows)}
-      <h2>Vat tu lau khong bien dong</h2>
-      ${buildTable(['Kho', 'Vat tu', 'Ma vat tu', 'Ton', 'Ngay dung yen', 'Lan cuoi'], staleRows)}
-      <h2>Gia nhap tang manh</h2>
-      ${buildTable(['NCC', 'Kho', 'Vat tu', 'Ma vat tu', 'Gia cu', 'Gia moi', 'Tang', 'Thoi diem'], priceRows)}
-      <h2>Phieu draft de lau</h2>
-      ${buildTable(['Phieu', 'Kho', 'NCC', 'So ngay', 'Mo luc'], draftRows)}
-      <h2>Vat tu sap thieu theo du an</h2>
-      ${buildTable(['Du an', 'Ke hoach', 'Vat tu', 'Ma vat tu', 'Thieu', 'Ton kha dung', 'Muc do'], projectRows)}
-      <h2>Canh bao theo nha cung cap</h2>
-      ${buildTable(['NCC', 'Loai canh bao', 'Vat tu', 'Tham chieu', 'Chi tiet', 'Thoi diem', 'Muc do'], supplierRows)}
+      <h2>Tổng hợp cảnh báo</h2>
+      ${buildTable(['Chỉ số', 'Giá trị'], summaryRows)}
+      <h2>Vật tư dưới mức tối thiểu</h2>
+      ${buildTable(['Kho', 'Vật tư', 'Mã vật tư', 'Ton', 'Min', 'Khả dụng', 'Giá trị tồn'], lowStockRows)}
+      <h2>Vật tư lâu không biến động</h2>
+      ${buildTable(['Kho', 'Vật tư', 'Mã vật tư', 'Ton', 'Ngày đứng yên', 'Lần cuối'], staleRows)}
+      <h2>Giá nhập tăng mạnh</h2>
+      ${buildTable(['NCC', 'Kho', 'Vật tư', 'Mã vật tư', 'Giá cũ', 'Giá mới', 'Tang', 'Thời điểm'], priceRows)}
+      <h2>Phiếu nháp để lâu</h2>
+      ${buildTable(['Phieu', 'Kho', 'NCC', 'Số ngày', 'Mở lúc'], draftRows)}
+      <h2>Vật tư sắp thiếu theo dự án</h2>
+      ${buildTable(['Dự án', 'Kế hoạch', 'Vật tư', 'Mã vật tư', 'Thieu', 'Tồn khả dụng', 'Mức độ'], projectRows)}
+      <h2>Cảnh báo theo nhà cung cấp</h2>
+      ${buildTable(['NCC', 'Loại cảnh báo', 'Vật tư', 'Tham chiếu', 'Chi tiết', 'Thời điểm', 'Mức độ'], supplierRows)}
     </body>
   </html>`
 

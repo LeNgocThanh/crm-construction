@@ -346,7 +346,7 @@ export async function getInventoryDashboardData(input?: {
   const supplierRiskRows = [
     ...priceSpikeRows.map((row: any) => ({
       supplier_id: row.supplier_id || null,
-      supplier_name: row.supplier_name || 'Khong gan NCC',
+      supplier_name: row.supplier_name || 'Không gắn NCC',
       risk_kind: 'price_spike',
       severity: Number(row.increase_percent || 0) >= 30 ? 'critical' : 'warning',
       material_key: row.material_key,
@@ -354,7 +354,7 @@ export async function getInventoryDashboardData(input?: {
       warehouse_name: row.warehouse_name || '-',
       reference_code: null,
       metric_value: Number(row.increase_percent || 0),
-      detail_text: `Tang ${Number(row.increase_percent || 0).toLocaleString('vi-VN')}% so voi lan truoc`,
+      detail_text: `Tăng ${Number(row.increase_percent || 0).toLocaleString('vi-VN')}% so với lần trước`,
       event_at: row.effective_at || null,
     })),
     ...(purchaseOrders || []).map((order: any) => {
@@ -366,7 +366,7 @@ export async function getInventoryDashboardData(input?: {
       const overdueDays = order.expected_date ? Math.max(0, Math.floor((Date.now() - new Date(order.expected_date).getTime()) / 86400000)) : 0
       return remainingQty > 0 ? {
         supplier_id: order.supplier?.id || null,
-        supplier_name: order.supplier?.supplier_name || 'Khong gan NCC',
+        supplier_name: order.supplier?.supplier_name || 'Không gắn NCC',
         risk_kind: 'delivery_delay',
         severity: overdueDays >= 7 ? 'critical' : 'warning',
         material_key: null,
@@ -374,7 +374,7 @@ export async function getInventoryDashboardData(input?: {
         warehouse_name: order.warehouse?.warehouse_name || '-',
         reference_code: order.order_code || null,
         metric_value: overdueDays,
-        detail_text: `Cham ${overdueDays} ngay, con ${Number(remainingQty || 0).toLocaleString('vi-VN')} SL chua nhan`,
+        detail_text: `Chậm ${overdueDays} ngày, còn ${Number(remainingQty || 0).toLocaleString('vi-VN')} chưa nhận`,
         event_at: order.expected_date || null,
       } : null
     }).filter(Boolean),

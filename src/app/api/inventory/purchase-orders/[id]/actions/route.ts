@@ -2,147 +2,64 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requirePermission } from '@/lib/authz'
 import { PERMISSIONS } from '@/lib/permissions'
-import { serializePurchaseOrder, syncPurchaseOrderReceiptSummary } from '@/lib/inventory/purchases'
+import {
+  PurchaseError, getPurchaseOrderDetail, lockPurchaseOrder, purchaseErrorResponse,
+  receivePurchaseOrder, returnPurchaseOrder, syncPurchaseOrderReceiptSummary,
+} from '@/lib/inventory/purchases'
+
+/** Xác nhận / hủy / đóng / mở lại đơn mua. */
+async function changeOrder(orderId: string, action: string, actor: string) {
+  await db.$transaction(async (tx) => {
+    const order = await lockPurchaseOrder(tx, orderId)
+    const now = new Date()
+    const save = (data: any) => tx.inventoryPurchaseOrder.update({ where: { id: orderId }, data })
+    if (['cancel', 'close'].includes(action) && order.items.some((i) => Number(i.draft_receipt_qty) > 0)) {
+      throw new PurchaseError('Đơn đang có phiếu nhận hàng nháp. Hãy ghi sổ hoặc hủy phiếu đó trước.')
+    }
+    if (action === 'confirm') {
+      if (order.status !== 'draft') throw new PurchaseError('Chỉ được xác nhận đơn mua còn nháp')
+      const noPrice = order.items.find((i) => !(Number(i.unit_price || 0) > 0))
+      if (noPrice) throw new PurchaseError(`Chưa có đơn giá: ${noPrice.material_name || noPrice.material_key}`)
+      await save({ status: 'confirmed', confirmed_by: actor, confirmed_at: now })
+    } else if (action === 'cancel') {
+      if (!['draft', 'confirmed'].includes(order.status)) {
+        throw new PurchaseError('Đơn đã nhận hàng hoặc đã kết thúc, không hủy được. Nếu không nhận nốt, hãy đóng đơn.')
+      }
+      await save({ status: 'cancelled', cancelled_by: actor, cancelled_at: now })
+      // Không còn đơn nào khác → đề nghị quay về "đã duyệt" để lên đơn lại
+      if (order.request_id) {
+        const others = await tx.inventoryPurchaseOrder.count({ where: { request_id: order.request_id, status: { not: 'cancelled' } } })
+        if (!others) await tx.inventoryPurchaseRequest.updateMany({ where: { id: order.request_id, status: 'ordered' }, data: { status: 'approved' } })
+      }
+    } else if (action === 'close') {
+      if (order.status !== 'partial_received') throw new PurchaseError('Chỉ đóng được đơn đang nhận dở')
+      await save({ closed_at: now, closed_by: actor })
+      await syncPurchaseOrderReceiptSummary(orderId, tx)
+    } else {
+      if (!order.closed_at) throw new PurchaseError('Đơn này chưa đóng')
+      await save({ closed_at: null, closed_by: null })
+      await syncPurchaseOrderReceiptSummary(orderId, tx)
+    }
+  }, { timeout: 30000, maxWait: 10000 })
+}
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const auth = await requirePermission(PERMISSIONS.inventoryManage)
   if (auth.error) return auth.error
-  const sessionUser: any = (auth.ctx as any)?.session?.user || null
+  const ctx = auth.ctx!
+  const actor = { id: ctx.userId, username: ctx.username || ctx.userId }
 
   const body = await req.json().catch(() => ({}))
   const action = String(body?.action || '').trim().toLowerCase()
 
-  const existing = await (db as any).inventoryPurchaseOrder.findUnique({
-    where: { id: params.id },
-    include: {
-      warehouse: { select: { id: true, warehouse_code: true, warehouse_name: true } },
-      supplier: { select: { id: true, supplier_code: true, supplier_name: true } },
-      request: { select: { id: true, request_code: true, status: true } },
-      items: true,
-    },
-  })
-  if (!existing) return NextResponse.json({ error: 'Không tìm thấy đơn mua' }, { status: 404 })
-
-  if (action === 'confirm') {
-    if (existing.status !== 'draft') return NextResponse.json({ error: 'Chỉ được xác nhận đơn mua còn nháp' }, { status: 400 })
-    const updated = await (db as any).inventoryPurchaseOrder.update({
-      where: { id: params.id },
-      data: {
-        status: 'confirmed',
-        confirmed_by: sessionUser?.username || sessionUser?.id || null,
-        confirmed_at: new Date(),
-      },
-      include: {
-        warehouse: { select: { id: true, warehouse_code: true, warehouse_name: true } },
-        supplier: { select: { id: true, supplier_code: true, supplier_name: true } },
-        request: { select: { id: true, request_code: true, status: true } },
-        items: true,
-      },
-    })
-    return NextResponse.json({ data: serializePurchaseOrder(updated) })
+  try {
+    let txn: { id: string; txn_code: string; posted: boolean } | null = null
+    if (action === 'receive') txn = await receivePurchaseOrder(params.id, body, actor)
+    else if (action === 'return_goods') txn = await returnPurchaseOrder(params.id, body, actor)
+    else if (['confirm', 'cancel', 'close', 'reopen'].includes(action)) await changeOrder(params.id, action, actor.username)
+    else return NextResponse.json({ error: 'Thao tác không hợp lệ' }, { status: 400 })
+    return NextResponse.json({ data: await getPurchaseOrderDetail(params.id), txn })
+  } catch (err) {
+    return purchaseErrorResponse(err)
   }
-
-  if (action === 'cancel') {
-    if (existing.status === 'completed') return NextResponse.json({ error: 'Đơn mua đã hoàn tất, không thể hủy' }, { status: 400 })
-    const updated = await (db as any).inventoryPurchaseOrder.update({
-      where: { id: params.id },
-      data: {
-        status: 'cancelled',
-        cancelled_by: sessionUser?.username || sessionUser?.id || null,
-        cancelled_at: new Date(),
-      },
-      include: {
-        warehouse: { select: { id: true, warehouse_code: true, warehouse_name: true } },
-        supplier: { select: { id: true, supplier_code: true, supplier_name: true } },
-        request: { select: { id: true, request_code: true, status: true } },
-        items: true,
-      },
-    })
-    return NextResponse.json({ data: serializePurchaseOrder(updated) })
-  }
-
-  if (action === 'sync_receipts') {
-    const synced = await syncPurchaseOrderReceiptSummary(existing.id)
-    return NextResponse.json({ data: serializePurchaseOrder(synced) })
-  }
-
-  if (action === 'create_receipt_draft') {
-    if (!['confirmed', 'partial_received'].includes(String(existing.status || ''))) {
-      return NextResponse.json({ error: 'Chỉ tạo phiếu nhận hàng từ đơn mua đã xác nhận hoặc đang nhận dở' }, { status: 400 })
-    }
-
-    const overrideItems = Array.isArray(body?.items) ? body.items : []
-    const overrideMap = new Map<string, number>()
-    for (const raw of overrideItems) {
-      const key = String(raw?.material_key || '').trim()
-      const qty = Number(raw?.quantity || 0)
-      if (!key || !Number.isFinite(qty) || qty <= 0) continue
-      overrideMap.set(key, qty)
-    }
-
-    const receiptItems = (existing.items || [])
-      .map((item: any) => {
-        const orderedQty = Number(item.ordered_qty || 0)
-        const receivedQty = Number(item.received_qty || 0)
-        const draftReceiptQty = Number(item.draft_receipt_qty || 0)
-        const remainingQty = Math.max(0, orderedQty - receivedQty - draftReceiptQty)
-        const pickedQty = overrideMap.has(item.material_key)
-          ? Math.min(remainingQty, Number(overrideMap.get(item.material_key) || 0))
-          : remainingQty
-        return {
-          ...item,
-          receipt_qty: pickedQty,
-        }
-      })
-      .filter((item: any) => Number(item.receipt_qty || 0) > 0)
-
-    if (!receiptItems.length) {
-      return NextResponse.json({ error: 'Không còn số lượng để tạo phiếu nhận hàng nháp' }, { status: 400 })
-    }
-
-    const createdTxn = await db.$transaction(async (tx) => {
-      const txn = await tx.inventoryTransaction.create({
-        data: {
-          txn_code: `GRN-${Date.now()}`,
-          warehouse_id: existing.warehouse_id,
-          txn_type: 'in',
-          txn_date: body?.txn_date ? new Date(body.txn_date) : new Date(),
-          supplier_id: existing.supplier_id,
-          reference_type: 'purchase_order',
-          reference_id: existing.id,
-          status: 'draft',
-          note: `Nhận hàng từ đơn mua ${existing.order_code}`,
-          created_by: String(sessionUser?.id || ''),
-        },
-      })
-      for (const item of receiptItems) {
-        const unitPrice = Number(item.unit_price || 0)
-        await tx.inventoryTransactionItem.create({
-          data: {
-            txn_id: txn.id,
-            catalog_item_id: item.catalog_item_id || null,
-            material_key: item.material_key,
-            material_name: item.material_name || null,
-            item_unit: item.item_unit || null,
-            quantity: Number(item.receipt_qty || 0),
-            unit_price: unitPrice > 0 ? BigInt(Math.round(unitPrice)) : null,
-            line_total: unitPrice > 0 ? BigInt(Math.round(Number(item.receipt_qty || 0) * unitPrice)) : null,
-            note: item.note || null,
-          },
-        })
-      }
-      return txn
-    })
-
-    const synced = await syncPurchaseOrderReceiptSummary(existing.id)
-    return NextResponse.json({
-      data: serializePurchaseOrder(synced),
-      receipt_draft: {
-        id: createdTxn.id,
-        txn_code: createdTxn.txn_code,
-      },
-    })
-  }
-
-  return NextResponse.json({ error: 'Action không hợp lệ' }, { status: 400 })
 }

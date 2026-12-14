@@ -27,7 +27,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const body = await req.json().catch(() => ({}))
   const action = String(body?.action || '').trim().toLowerCase()
-  if (!action) return NextResponse.json({ error: 'Thieu action' }, { status: 400 })
+  if (!action) return NextResponse.json({ error: 'Thiếu thao tác' }, { status: 400 })
 
   try {
     if (action === 'post') {
@@ -53,7 +53,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
             project_id: plan.project_id,
             customer_id: plan.project?.customer_id || null,
             event_key: data.reference_type === 'project_resource_plan_return' ? 'inventory_return_posted' : 'inventory_issue_posted',
-            title: data.reference_type === 'project_resource_plan_return' ? 'Kho da ghi so phieu nhap lai' : 'Kho da ghi so phieu xuat',
+            title: data.reference_type === 'project_resource_plan_return' ? 'Kho đã ghi sổ phiếu nhập lại' : 'Kho đã ghi sổ phiếu xuất',
             description: `${data.txn_code || data.id}`,
             source_ref_type: 'inventory_transaction',
             source_ref_id: data.id,
@@ -66,9 +66,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     if (action === 'accept' || action === 'adjust_requested' || action === 'reject') {
       const existing = await db.inventoryTransaction.findUnique({ where: { id: params.id } })
-      if (!existing) return NextResponse.json({ error: 'Khong tim thay phieu kho' }, { status: 404 })
+      if (!existing) return NextResponse.json({ error: 'Không tìm thấy phiếu kho' }, { status: 404 })
       if (existing.status !== 'draft') {
-        return NextResponse.json({ error: 'Chi duoc xu ly phieu draft' }, { status: 400 })
+        return NextResponse.json({ error: 'Chỉ xử lý được phiếu nháp' }, { status: 400 })
       }
       const mapStatus: Record<string, string> = {
         accept: 'accepted',
@@ -94,9 +94,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         })
         if (plan?.project_id) {
           const titleMap: Record<string, string> = {
-            accept: 'Kho chap nhan phieu nhap',
-            adjust_requested: 'Kho yeu cau dieu chinh phieu nhap',
-            reject: 'Kho tu choi phieu nhap',
+            accept: 'Kho chấp nhận phiếu nhập',
+            adjust_requested: 'Kho yêu cầu điều chỉnh phiếu nhập',
+            reject: 'Kho từ chối phiếu nhập',
           }
           const eventMap: Record<string, string> = {
             accept: 'inventory_issue_accepted',
@@ -120,9 +120,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     if (action === 'cancel') {
       const existing = await db.inventoryTransaction.findUnique({ where: { id: params.id } })
-      if (!existing) return NextResponse.json({ error: 'Khong tim thay phieu kho' }, { status: 404 })
+      if (!existing) return NextResponse.json({ error: 'Không tìm thấy phiếu kho' }, { status: 404 })
       if (existing.status === 'posted') {
-        return NextResponse.json({ error: 'Phieu da ghi so khong the huy truc tiep. Hay tao phieu dieu chinh/dao chieu.' }, { status: 400 })
+        return NextResponse.json({ error: 'Phiếu đã ghi sổ không thể hủy trực tiếp. Hãy tạo phiếu điều chỉnh để đảo lại.' }, { status: 400 })
       }
       const data = await db.inventoryTransaction.update({
         where: { id: params.id },
@@ -134,6 +134,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         },
         include: { items: true },
       })
+      // Hủy phiếu nhận nháp thì trả lại số "đang nhận" trên đơn mua
+      if (data?.reference_type === 'purchase_order' && data?.reference_id) {
+        await syncPurchaseOrderReceiptSummary(String(data.reference_id))
+      }
       if ((data?.reference_type === 'project_resource_plan' || data?.reference_type === 'project_resource_plan_return') && data?.reference_id) {
         const plan = await db.projectResourcePlan.findUnique({
           where: { id: String(data.reference_id) },
@@ -144,7 +148,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
             project_id: plan.project_id,
             customer_id: plan.project?.customer_id || null,
             event_key: 'inventory_issue_cancelled',
-            title: 'Kho da huy phieu nhap',
+            title: 'Kho đã hủy phiếu nhập',
             description: `${data.txn_code || data.id}`,
             source_ref_type: 'inventory_transaction',
             source_ref_id: data.id,
@@ -155,15 +159,15 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       return NextResponse.json({ data: serTxn(data) })
     }
   } catch (err: any) {
-    const message = String(err?.message || 'Thao tac phieu kho that bai')
+    const message = String(err?.message || 'Thao tác phiếu kho thất bại')
     console.error('[inventory/transactions/actions] error', { txnId: params.id, action, message })
     if (
-      message.includes('Khong du ton kho') ||
-      message.includes('Chi duoc ghi so phieu draft') ||
-      message.includes('Phieu kho chua co dong vat tu') ||
-      message.includes('Khong tim thay phieu kho') ||
-      message.includes('khong hop le') ||
-      message.includes('Loai phieu khong ho tro')
+      message.includes('Không đủ tồn kho') ||
+      message.includes('Chỉ ghi sổ được phiếu nháp') ||
+      message.includes('Phiếu kho chưa có dòng vật tư') ||
+      message.includes('Không tìm thấy phiếu kho') ||
+      message.includes('không hợp lệ') ||
+      message.includes('Loại phiếu không hỗ trợ')
     ) {
       return NextResponse.json({ error: message }, { status: 400 })
     }
@@ -174,12 +178,12 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       message.includes('P2022')
     ) {
       return NextResponse.json(
-        { error: 'DB chua cap nhat cot kho moi. Hay chay: npx prisma db push && npx prisma generate' },
+        { error: 'CSDL chưa cập nhật cột kho mới. Hãy chạy: npx prisma db push && npx prisma generate' },
         { status: 500 },
       )
     }
     return NextResponse.json({ error: message }, { status: 500 })
   }
 
-  return NextResponse.json({ error: 'Action khong hop le' }, { status: 400 })
+  return NextResponse.json({ error: 'Thao tác không hợp lệ' }, { status: 400 })
 }

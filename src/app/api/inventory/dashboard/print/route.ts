@@ -18,8 +18,8 @@ function formatDateTime(value?: string | Date | null) {
 
 function riskKindLabel(value?: string | null) {
   switch (value) {
-    case 'price_spike': return 'Tang gia manh'
-    case 'delivery_delay': return 'Giao hang cham'
+    case 'price_spike': return 'Tăng giá mạnh'
+    case 'delivery_delay': return 'Giao hàng chậm'
     default: return value || '-'
   }
 }
@@ -28,7 +28,7 @@ function sectionTable(title: string, headers: string[], rows: string[][]) {
   const head = headers.map((x) => `<th>${escapePrintHtml(x)}</th>`).join('')
   const body = rows.length
     ? rows.map((row) => `<tr>${row.map((cell) => `<td>${escapePrintHtml(cell)}</td>`).join('')}</tr>`).join('')
-    : `<tr><td colspan="${headers.length}">Khong co du lieu</td></tr>`
+    : `<tr><td colspan="${headers.length}">Không có dữ liệu</td></tr>`
   return `
     <section class="print-section">
       <div class="print-section-title">${escapePrintHtml(title)}</div>
@@ -55,10 +55,10 @@ export async function GET(req: NextRequest) {
 
   const summaryHtml = `
     <div class="print-summary-grid">
-      <div class="print-summary-card"><div class="print-summary-key">Duoi min</div><div class="print-summary-value">${escapePrintHtml(data.summary.low_stock_count)}</div></div>
-      <div class="print-summary-card"><div class="print-summary-key">Draft de lau</div><div class="print-summary-value">${escapePrintHtml(data.summary.aging_draft_count)}</div></div>
-      <div class="print-summary-card"><div class="print-summary-key">Dung yen</div><div class="print-summary-value">${escapePrintHtml(data.summary.stale_stock_count)}</div></div>
-      <div class="print-summary-card"><div class="print-summary-key">Canh bao NCC</div><div class="print-summary-value">${escapePrintHtml((data.summary as any).supplier_risk_count || 0)}</div></div>
+      <div class="print-summary-card"><div class="print-summary-key">Dưới mức tối thiểu</div><div class="print-summary-value">${escapePrintHtml(data.summary.low_stock_count)}</div></div>
+      <div class="print-summary-card"><div class="print-summary-key">Nháp để lâu</div><div class="print-summary-value">${escapePrintHtml(data.summary.aging_draft_count)}</div></div>
+      <div class="print-summary-card"><div class="print-summary-key">Đứng yên</div><div class="print-summary-value">${escapePrintHtml(data.summary.stale_stock_count)}</div></div>
+      <div class="print-summary-card"><div class="print-summary-key">Cảnh báo NCC</div><div class="print-summary-value">${escapePrintHtml((data.summary as any).supplier_risk_count || 0)}</div></div>
     </div>
   `
 
@@ -76,12 +76,12 @@ export async function GET(req: NextRequest) {
     formatDateTime(row.last_movement_at),
   ])
   const supplierRows = ((data as any).supplier_risk_rows || []).map((row: any) => [
-    row.supplier_name || 'Khong gan NCC',
+    row.supplier_name || 'Không gắn NCC',
     riskKindLabel(row.risk_kind),
     row.material_name || '-',
     row.reference_code || '-',
     row.detail_text || '-',
-    row.severity === 'critical' ? 'Can gap' : 'Can xu ly',
+    row.severity === 'critical' ? 'Cần gấp' : 'Cần xử lý',
   ])
   const projectRows = data.project_demand_risk_rows.map((row: any) => [
     row.project_name || '-',
@@ -93,29 +93,29 @@ export async function GET(req: NextRequest) {
 
   const bodyHtml = `
     ${summaryHtml}
-    ${sectionTable('Vat tu duoi min', ['Kho', 'Vat tu', 'Ma vat tu', 'Ton', 'Min'], lowStockRows)}
-    ${sectionTable('Vat tu lau khong bien dong', ['Kho', 'Vat tu', 'Ngay dung yen', 'Lan cuoi'], staleRows)}
-    ${sectionTable('Canh bao theo nha cung cap', ['NCC', 'Loai', 'Vat tu', 'Tham chieu', 'Chi tiet', 'Muc do'], supplierRows)}
-    ${sectionTable('Vat tu sap thieu theo du an', ['Du an', 'Ke hoach', 'Vat tu', 'Thieu', 'Ton kha dung'], projectRows)}
-    <div class="print-note">Gia tri ton kho hien tai: <b>${escapePrintHtml(formatMoney(data.summary.total_stock_value))}</b> | Phieu xuat nhap du an chua ghi so: <b>${escapePrintHtml(data.summary.project_issue_draft_count)}</b></div>
+    ${sectionTable('Vật tư dưới mức tối thiểu', ['Kho', 'Vật tư', 'Mã vật tư', 'Ton', 'Min'], lowStockRows)}
+    ${sectionTable('Vật tư lâu không biến động', ['Kho', 'Vật tư', 'Ngày đứng yên', 'Lần cuối'], staleRows)}
+    ${sectionTable('Cảnh báo theo nhà cung cấp', ['NCC', 'Loai', 'Vật tư', 'Tham chiếu', 'Chi tiết', 'Mức độ'], supplierRows)}
+    ${sectionTable('Vật tư sắp thiếu theo dự án', ['Dự án', 'Kế hoạch', 'Vật tư', 'Thieu', 'Tồn khả dụng'], projectRows)}
+    <div class="print-note">Giá trị tồn kho hiện tại: <b>${escapePrintHtml(formatMoney(data.summary.total_stock_value))}</b> | Phiếu xuất nhập dự án chưa ghi sổ: <b>${escapePrintHtml(data.summary.project_issue_draft_count)}</b></div>
   `
 
   const scopeHtml = `
-    Kho: <b>${escapePrintHtml(data.filters.warehouse_id || 'Tat ca')}</b> |
+    Kho: <b>${escapePrintHtml(data.filters.warehouse_id || 'Tất cả')}</b> |
     Tu ngay: <b>${escapePrintHtml(formatDateTime(data.filters.date_from))}</b> |
     Den ngay: <b>${escapePrintHtml(formatDateTime(data.filters.date_to))}</b>
   `
 
   const headerHtml = renderPrintHeaderHtml({
-    title: 'Bao cao canh bao van hanh kho',
-    subtitle: 'Bao cao tong hop cac canh bao can xu ly ngay trong van hanh kho va mua hang.',
+    title: 'Báo cáo cảnh báo vận hành kho',
+    subtitle: 'Báo cáo tổng hợp các cảnh báo cần xử lý ngay trong vận hành kho và mua hàng.',
     code: 'INV-ALERT-REPORT',
-    printedBy: session?.user?.username || 'He thong',
+    printedBy: session?.user?.username || 'Hệ thống',
     printedAt: new Date().toLocaleString('vi-VN'),
   }, scopeHtml, brand)
 
   const html = renderPrintShellHtml({
-    titleTag: 'Bao cao canh bao van hanh kho',
+    titleTag: 'Báo cáo cảnh báo vận hành kho',
     headerHtml,
     bodyHtml,
     brand,

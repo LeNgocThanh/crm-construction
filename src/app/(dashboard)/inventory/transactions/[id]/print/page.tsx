@@ -30,11 +30,11 @@ type Txn = {
 
 function labelTxnType(v: string) {
   const x = String(v || '')
-  if (x === 'in') return 'Nhap kho'
-  if (x === 'out') return 'Xuat kho'
-  if (x === 'adjust') return 'Dieu chinh'
-  if (x === 'transfer_in') return 'Nhap chuyen kho'
-  if (x === 'transfer_out') return 'Xuat chuyen kho'
+  if (x === 'in') return 'Nhập kho'
+  if (x === 'out') return 'Xuất kho'
+  if (x === 'adjust') return 'Điều chỉnh'
+  if (x === 'transfer_in') return 'Nhập chuyển kho'
+  if (x === 'transfer_out') return 'Xuất chuyển kho'
   return x || '-'
 }
 
@@ -54,7 +54,7 @@ export default function InventoryTransactionPrintPage() {
       const res = await fetch(`/api/inventory/transactions/${id}`, { cache: 'no-store' })
       const j = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setError(String(j?.error || 'Khong tai duoc phieu kho'))
+        setError(String(j?.error || 'Không tải được phiếu kho'))
         setLoading(false)
         return
       }
@@ -86,8 +86,8 @@ export default function InventoryTransactionPrintPage() {
     }, 0)
   }, [txn])
 
-  if (loading) return <div style={{ padding: 16 }}>Dang tai phieu...</div>
-  if (error || !txn) return <div style={{ padding: 16, color: 'var(--red)' }}>{error || 'Khong tim thay phieu kho'}</div>
+  if (loading) return <div style={{ padding: 16 }}>Đang tải phiếu...</div>
+  if (error || !txn) return <div style={{ padding: 16, color: 'var(--red)' }}>{error || 'Không tìm thấy phiếu kho'}</div>
 
   return (
     <div className="print-page">
@@ -104,8 +104,8 @@ export default function InventoryTransactionPrintPage() {
       `}</style>
 
       <div className="print-toolbar no-print">
-        <button className="print-btn" onClick={() => window.print()}>In / Luu PDF</button>
-        <Link className="btn-ghost" href="/inventory/transactions">Quay lai</Link>
+        <button className="print-btn" onClick={() => window.print()}>In / Lưu PDF</button>
+        <Link className="btn-ghost" href="/inventory/transactions">Quay lại</Link>
       </div>
 
       <div className="print-sheet">
@@ -122,13 +122,13 @@ export default function InventoryTransactionPrintPage() {
                   <div className="print-brand-tagline">{brand.tagline}</div>
                 </div>
               </div>
-              <div className="print-doc-title">Phieu kho</div>
-              <div className="print-doc-subtitle">Mau in dung chung cho phieu nhap, xuat, dieu chinh va chuyen kho.</div>
+              <div className="print-doc-title">Phiếu kho</div>
+              <div className="print-doc-subtitle">Mẫu in dùng chung cho phiếu nhập, xuất, điều chỉnh và chuyển kho.</div>
             </div>
             <div className="print-meta">
               <strong>{txn.txn_code || '-'}</strong>
-              <div>Loai phieu: <b>{labelTxnType(txn.txn_type)}</b></div>
-              <div>Ngay phieu: {new Date(txn.txn_date).toLocaleString('vi-VN')}</div>
+              <div>Loại phiếu: <b>{labelTxnType(txn.txn_type)}</b></div>
+              <div>Ngày phiếu: {new Date(txn.txn_date).toLocaleString('vi-VN')}</div>
             </div>
           </div>
           <div className="print-scope">
@@ -140,21 +140,21 @@ export default function InventoryTransactionPrintPage() {
 
         <div className="print-body">
           <div className="print-summary-grid">
-            <div className="print-summary-card"><div className="print-summary-key">So dong vat tu</div><div className="print-summary-value">{txn.items.length}</div></div>
-            <div className="print-summary-card"><div className="print-summary-key">Tong so luong</div><div className="print-summary-value">{Number(totalQty || 0).toLocaleString('vi-VN')}</div></div>
-            <div className="print-summary-card"><div className="print-summary-key">Tong thanh tien</div><div className="print-summary-value">{Number(totalMoney || 0).toLocaleString('vi-VN')}</div></div>
+            <div className="print-summary-card"><div className="print-summary-key">Số dòng vật tư</div><div className="print-summary-value">{txn.items.length}</div></div>
+            <div className="print-summary-card"><div className="print-summary-key">Tổng số lượng</div><div className="print-summary-value">{Number(totalQty || 0).toLocaleString('vi-VN')}</div></div>
+            <div className="print-summary-card"><div className="print-summary-key">Tổng thành tiền</div><div className="print-summary-value">{Number(totalMoney || 0).toLocaleString('vi-VN')}</div></div>
             <div className="print-summary-card"><div className="print-summary-key">Kho</div><div className="print-summary-value" style={{ fontSize: 18 }}>{txn.warehouse?.warehouse_code || '-'}</div></div>
           </div>
 
           <div className="print-section">
-            <div className="print-section-title">Thong tin phieu</div>
+            <div className="print-section-title">Thông tin phiếu</div>
             <div className="meta-grid">
-              <div>Loai phieu: <b>{labelTxnType(txn.txn_type)}</b></div>
-              <div>Trang thai: <b>{txn.status || '-'}</b></div>
-              <div>Ngay phieu: <b>{new Date(txn.txn_date).toLocaleString('vi-VN')}</b></div>
+              <div>Loại phiếu: <b>{labelTxnType(txn.txn_type)}</b></div>
+              <div>Trạng thái: <b>{txn.status || '-'}</b></div>
+              <div>Ngày phiếu: <b>{new Date(txn.txn_date).toLocaleString('vi-VN')}</b></div>
               <div>Kho: <b>{txn.warehouse?.warehouse_name || '-'}</b></div>
-              <div>Nha cung cap: <b>{txn.supplier?.supplier_name || '-'}</b></div>
-              <div>Ghi chu: <b>{txn.note || '-'}</b></div>
+              <div>Nhà cung cấp: <b>{txn.supplier?.supplier_name || '-'}</b></div>
+              <div>Ghi chú: <b>{txn.note || '-'}</b></div>
             </div>
           </div>
 
@@ -162,13 +162,13 @@ export default function InventoryTransactionPrintPage() {
           <thead>
             <tr>
               <th style={{ width: 50 }}>STT</th>
-              <th>Ma vat tu</th>
-              <th>Ten vat tu</th>
+              <th>Mã vật tư</th>
+              <th>Tên vật tư</th>
               <th style={{ width: 80 }} className="center">DVT</th>
-              <th style={{ width: 100 }} className="right">So luong</th>
-              <th style={{ width: 120 }} className="right">Don gia</th>
-              <th style={{ width: 140 }} className="right">Thanh tien</th>
-              <th>Ghi chu</th>
+              <th style={{ width: 100 }} className="right">Số lượng</th>
+              <th style={{ width: 120 }} className="right">Đơn giá</th>
+              <th style={{ width: 140 }} className="right">Thành tiền</th>
+              <th>Ghi chú</th>
             </tr>
           </thead>
           <tbody>
@@ -190,7 +190,7 @@ export default function InventoryTransactionPrintPage() {
           </tbody>
           <tfoot>
             <tr>
-              <th colSpan={4} className="right">Tong cong</th>
+              <th colSpan={4} className="right">Tổng cộng</th>
               <th className="right">{Number(totalQty || 0).toLocaleString('vi-VN')}</th>
               <th />
               <th className="right">{Number(totalMoney || 0).toLocaleString('vi-VN')}</th>
@@ -199,24 +199,24 @@ export default function InventoryTransactionPrintPage() {
           </tfoot>
         </table>
 
-          <div className="print-note">Luu y: Kiem tra thong tin truoc khi ky xac nhan.</div>
+          <div className="print-note">Lưu ý: Kiểm tra thông tin trước khi ký xác nhận.</div>
 
           <div className="print-sign-grid">
             <div>
-              <div className="print-sign-title">Nguoi lap phieu</div>
-              <div className="print-sign-box">(Ky, ghi ro ho ten)</div>
+              <div className="print-sign-title">Người lập phiếu</div>
+              <div className="print-sign-box">(Ký, ghi rõ họ tên)</div>
             </div>
             <div>
-              <div className="print-sign-title">Nguoi giao / xuat</div>
-              <div className="print-sign-box">(Ky, ghi ro ho ten)</div>
+              <div className="print-sign-title">Người giao / xuất</div>
+              <div className="print-sign-box">(Ký, ghi rõ họ tên)</div>
             </div>
             <div>
-              <div className="print-sign-title">Nguoi nhan / nhap</div>
-              <div className="print-sign-box">(Ky, ghi ro ho ten)</div>
+              <div className="print-sign-title">Người nhận / nhập</div>
+              <div className="print-sign-box">(Ký, ghi rõ họ tên)</div>
             </div>
             <div>
-              <div className="print-sign-title">Quan ly kho</div>
-              <div className="print-sign-box">(Ky, dong dau)</div>
+              <div className="print-sign-title">Quản lý kho</div>
+              <div className="print-sign-box">(Ký, đóng dấu)</div>
             </div>
           </div>
         </div>

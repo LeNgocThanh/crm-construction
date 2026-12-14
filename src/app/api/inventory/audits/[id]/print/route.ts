@@ -21,7 +21,7 @@ function sectionTable(headers: string[], rows: string[][]) {
   const head = headers.map((x) => `<th>${escapePrintHtml(x)}</th>`).join('')
   const body = rows.length
     ? rows.map((row) => `<tr>${row.map((cell) => `<td>${escapePrintHtml(cell)}</td>`).join('')}</tr>`).join('')
-    : `<tr><td colspan="${headers.length}">Khong co du lieu</td></tr>`
+    : `<tr><td colspan="${headers.length}">Không có dữ liệu</td></tr>`
   return `
     <table class="print-table">
       <thead><tr>${head}</tr></thead>
@@ -46,7 +46,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     },
   })
   if (!row) {
-    return NextResponse.json({ error: 'Khong tim thay phieu kiem ke' }, { status: 404 })
+    return NextResponse.json({ error: 'Không tìm thấy phiếu kiểm kê' }, { status: 404 })
   }
 
   const audit = serializeInventoryAudit(row)
@@ -70,52 +70,52 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 
   const summaryHtml = `
     <div class="print-summary-grid">
-      <div class="print-summary-card"><div class="print-summary-key">Tong dong</div><div class="print-summary-value">${escapePrintHtml(audit.total_items)}</div></div>
-      <div class="print-summary-card"><div class="print-summary-key">Da dem</div><div class="print-summary-value">${escapePrintHtml(audit.counted_items)}</div></div>
-      <div class="print-summary-card"><div class="print-summary-key">Dong lech</div><div class="print-summary-value">${escapePrintHtml(audit.variance_items)}</div></div>
-      <div class="print-summary-card"><div class="print-summary-key">Gia tri lech</div><div class="print-summary-value">${escapePrintHtml(formatMoney(audit.total_variance_value))}</div></div>
+      <div class="print-summary-card"><div class="print-summary-key">Tổng dòng</div><div class="print-summary-value">${escapePrintHtml(audit.total_items)}</div></div>
+      <div class="print-summary-card"><div class="print-summary-key">Đã đếm</div><div class="print-summary-value">${escapePrintHtml(audit.counted_items)}</div></div>
+      <div class="print-summary-card"><div class="print-summary-key">Dòng lệch</div><div class="print-summary-value">${escapePrintHtml(audit.variance_items)}</div></div>
+      <div class="print-summary-card"><div class="print-summary-key">Giá trị lệch</div><div class="print-summary-value">${escapePrintHtml(formatMoney(audit.total_variance_value))}</div></div>
     </div>
   `
 
   const bodyHtml = `
     ${summaryHtml}
     <section class="print-section">
-      <div class="print-section-title">Thong tin phieu</div>
+      <div class="print-section-title">Thông tin phiếu</div>
       <table class="print-table">
         <tbody>
           <tr>
-            <td><b>Ghi chu</b></td>
+            <td><b>Ghi chú</b></td>
             <td>${escapePrintHtml(audit.note || '-')}</td>
-            <td><b>Phieu dieu chinh</b></td>
+            <td><b>Phiếu điều chỉnh</b></td>
             <td>${escapePrintHtml(audit.applied_txn_code || '-')}</td>
           </tr>
         </tbody>
       </table>
     </section>
     <section class="print-section">
-      <div class="print-section-title">Chi tiet kiem ke</div>
+      <div class="print-section-title">Chi tiết kiểm kê</div>
       ${sectionTable(
-        ['Vat tu', 'Ma vat tu', 'Don vi', 'Ton so', 'Dem thuc te', 'Chenh lech', 'Gia tri lech', 'Ghi chu'],
+        ['Vật tư', 'Mã vật tư', 'Đơn vị', 'Tồn sổ', 'Đếm thực tế', 'Chênh lệch', 'Giá trị lệch', 'Ghi chú'],
         itemRows
       )}
     </section>
     <div class="print-sign-grid" style="grid-template-columns: repeat(3, 1fr);">
-      <div><div class="print-sign-title">Nguoi lap</div><div class="print-sign-box">(Ky, ghi ro ho ten)</div></div>
-      <div><div class="print-sign-title">Nguoi kiem ke</div><div class="print-sign-box">(Ky, ghi ro ho ten)</div></div>
-      <div><div class="print-sign-title">Quan ly kho</div><div class="print-sign-box">(Ky, ghi ro ho ten)</div></div>
+      <div><div class="print-sign-title">Người lập</div><div class="print-sign-box">(Ký, ghi rõ họ tên)</div></div>
+      <div><div class="print-sign-title">Người kiểm kê</div><div class="print-sign-box">(Ký, ghi rõ họ tên)</div></div>
+      <div><div class="print-sign-title">Quản lý kho</div><div class="print-sign-box">(Ký, ghi rõ họ tên)</div></div>
     </div>
   `
 
   const headerHtml = renderPrintHeaderHtml({
-    title: 'Phieu kiem ke kho',
-    subtitle: 'Phieu doi chieu ton so va ton dem thuc te tai kho.',
+    title: 'Phiếu kiểm kê kho',
+    subtitle: 'Phiếu đối chiếu tồn sổ và tồn đếm thực tế tại kho.',
     code: audit.audit_code,
-    printedBy: auth.ctx?.session?.user?.username || 'He thong',
+    printedBy: auth.ctx?.session?.user?.username || 'Hệ thống',
     printedAt: new Date().toLocaleString('vi-VN'),
   }, scopeHtml, brand)
 
   const html = renderPrintShellHtml({
-    titleTag: `Phieu kiem ke ${audit.audit_code}`,
+    titleTag: `Phiếu kiểm kê ${audit.audit_code}`,
     headerHtml,
     bodyHtml,
     brand,

@@ -233,7 +233,7 @@ export default function InventoryAuditsPage() {
   return (
     <div className="fade-up">
       <div style={{ marginBottom: 12 }}>
-        <div style={{ fontSize: 10, letterSpacing: 2, color: 'var(--text4)', marginBottom: 4 }}>KIEM KE KHO</div>
+        <div style={{ fontSize: 10, letterSpacing: 2, color: 'var(--text4)', marginBottom: 4 }}>KHO VẬT TƯ</div>
         <h1 style={{ margin: 0, fontSize: 24, fontWeight: 800 }}>Kiểm kê kho</h1>
         <div style={{ marginTop: 6, color: 'var(--text3)', fontSize: 13 }}>
           Chụp tồn sổ tại một thời điểm, nhập số đếm thực tế và áp chênh lệch thành phiếu điều chỉnh kho.
@@ -336,7 +336,7 @@ export default function InventoryAuditsPage() {
             <>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start', marginBottom: 12 }}>
                 <div>
-                  <div style={{ fontSize: 10, letterSpacing: 2, color: 'var(--text4)' }}>PHIEU KIEM KE</div>
+                  <div style={{ fontSize: 10, letterSpacing: 2, color: 'var(--text4)' }}>PHIẾU KIỂM KÊ</div>
                   <h2 style={{ margin: '4px 0 0', fontSize: 22 }}>{detail.audit_code}</h2>
                   <div style={{ marginTop: 6, color: 'var(--text3)', fontSize: 13 }}>
                     {detail.warehouse?.warehouse_name || '-'} | {formatDate(detail.audit_date)}

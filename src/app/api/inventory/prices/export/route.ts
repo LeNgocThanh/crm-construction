@@ -148,8 +148,8 @@ export async function GET(req: NextRequest) {
     row.source_note || '-',
   ])
 
-  const title = 'Bao cao bien dong gia vat tu'
-  const filterText = `Kho: ${data.filters.warehouse_id || 'Tat ca'} | NCC: ${data.filters.supplier_id || 'Tat ca'} | Vat tu: ${data.filters.material_key || 'Tat ca'} | Loai gia: ${data.filters.price_kind || 'Tat ca'} | Tu ngay: ${formatDateTime(data.filters.date_from)} | Den ngay: ${formatDateTime(data.filters.date_to)}`
+  const title = 'Báo cáo biến động giá vật tư'
+  const filterText = `Kho: ${data.filters.warehouse_id || 'Tất cả'} | NCC: ${data.filters.supplier_id || 'Tất cả'} | Vật tư: ${data.filters.material_key || 'Tất cả'} | Loại giá: ${data.filters.price_kind || 'Tất cả'} | Tu ngay: ${formatDateTime(data.filters.date_from)} | Den ngay: ${formatDateTime(data.filters.date_to)}`
 
   const html = `
   <html>
@@ -170,23 +170,23 @@ export async function GET(req: NextRequest) {
       <div class="meta">${escapeHtml(filterText)}</div>
       <div class="meta">Xuat luc: ${escapeHtml(new Date().toLocaleString('vi-VN'))}</div>
 
-      <h2>Tong hop</h2>
-      ${buildTable(['Chi so', 'Gia tri'], summaryRows)}
+      <h2>Tổng hợp</h2>
+      ${buildTable(['Chỉ số', 'Giá trị'], summaryRows)}
 
-      <h2>Vat tu tang gia manh trong ky</h2>
-      ${buildTable(['Vat tu', 'Ma vat tu', 'Don vi', 'Dau ky', 'Cuoi ky', 'Bien dong', '%', 'So lan'], topIncreaseRows)}
+      <h2>Vật tư tăng giá mạnh trong kỳ</h2>
+      ${buildTable(['Vật tư', 'Mã vật tư', 'Đơn vị', 'Đầu kỳ', 'Cuối kỳ', 'Biến động', '%', 'Số lần'], topIncreaseRows)}
 
-      <h2>Vat tu giam gia manh trong ky</h2>
-      ${buildTable(['Vat tu', 'Ma vat tu', 'Don vi', 'Dau ky', 'Cuoi ky', 'Bien dong', '%', 'So lan'], topDecreaseRows)}
+      <h2>Vật tư giảm giá mạnh trong kỳ</h2>
+      ${buildTable(['Vật tư', 'Mã vật tư', 'Đơn vị', 'Đầu kỳ', 'Cuối kỳ', 'Biến động', '%', 'Số lần'], topDecreaseRows)}
 
-      <h2>NCC / vat tu bien dong manh</h2>
-      ${buildTable(['NCC', 'Vat tu', 'Ma vat tu', 'Don vi', 'Dau ky', 'Cuoi ky', 'Bien dong', '%', 'So lan', 'Gan nhat'], supplierChangeRows)}
+      <h2>NCC / vật tư biến động mạnh</h2>
+      ${buildTable(['NCC', 'Vật tư', 'Mã vật tư', 'Đơn vị', 'Đầu kỳ', 'Cuối kỳ', 'Biến động', '%', 'Số lần', 'Gần nhất'], supplierChangeRows)}
 
-      <h2>So sanh gia cau hinh va gia thuc nhap gan nhat</h2>
-      ${buildTable(['NCC', 'Vat tu', 'Ma vat tu', 'Don vi', 'Gia thuc te', 'Ngay thuc te', 'Gia cau hinh', 'Ngay cau hinh', 'Lech', '%'], compareRows)}
+      <h2>So sánh giá cấu hình và giá thực nhập gần nhất</h2>
+      ${buildTable(['NCC', 'Vật tư', 'Mã vật tư', 'Đơn vị', 'Giá thực tế', 'Ngày thực tế', 'Giá cấu hình', 'Ngày cấu hình', 'Lech', '%'], compareRows)}
 
-      <h2>Lich su gia thuc te</h2>
-      ${buildTable(['Thoi diem', 'Phieu', 'Vong gia', 'Vat tu', 'Ma vat tu', 'Don vi', 'NCC', 'Kho', 'Loai gia', 'So luong', 'Thanh tien', 'Don gia thuc te', 'Gia cau hinh', 'Lech', '%', 'Ghi chu'], logRows)}
+      <h2>Lịch sử giá thực tế</h2>
+      ${buildTable(['Thời điểm', 'Phieu', 'Vòng giá', 'Vật tư', 'Mã vật tư', 'Đơn vị', 'NCC', 'Kho', 'Loại giá', 'Số lượng', 'Thành tiền', 'Đơn giá thực tế', 'Giá cấu hình', 'Lech', '%', 'Ghi chú'], logRows)}
     </body>
   </html>
   `

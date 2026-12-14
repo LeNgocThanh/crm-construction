@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
+import MaterialPicker from '@/components/inventory/MaterialPicker'
 
 type Warehouse = { id: string; warehouse_code: string; warehouse_name: string }
 type Supplier = { id: string; supplier_code?: string; supplier_name: string }
@@ -309,14 +310,14 @@ export default function InventoryPricesPage() {
     <div className="fade-up">
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start', marginBottom: 12 }}>
         <div>
-          <div style={{ fontSize: 10, color: 'var(--text4)', letterSpacing: 2, marginBottom: 4 }}>KHO / GIA VAT TU</div>
+          <div style={{ fontSize: 10, color: 'var(--text4)', letterSpacing: 2, marginBottom: 4 }}>KHO VẬT TƯ</div>
           <h1 style={{ margin: 0, fontSize: 24, fontWeight: 800 }}>Biến động giá vật tư</h1>
           <div style={{ marginTop: 6, fontSize: 13, color: 'var(--text3)' }}>
             Theo dõi giá nhập thực tế, biến động theo NCC và so sánh với giá cấu hình hiện tại.
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          <a href={buildExportUrl(filters)} className="btn">Xuat Excel</a>
+          <a href={buildExportUrl(filters)} className="btn">Xuất Excel</a>
           <a href={buildPrintUrl(filters)} target="_blank" rel="noreferrer" className="btn">In / PDF</a>
           <Link href="/inventory" className="btn">Mở tổng quan kho</Link>
           <Link href="/settings/suppliers-pricing" className="btn">Mở NCC & bảng giá</Link>
@@ -349,14 +350,7 @@ export default function InventoryPricesPage() {
           </div>
           <div>
             <div style={{ fontSize: 12, color: 'var(--text3)', marginBottom: 4 }}>Vật tư</div>
-            <select className="select" value={filters.material_key} onChange={(e) => setFilters((prev) => ({ ...prev, material_key: e.target.value, page: 1 }))}>
-              <option value="">Tất cả vật tư</option>
-              {catalog.map((row) => (
-                <option key={row.id} value={row.item_code}>
-                  {row.item_name} ({row.item_code})
-                </option>
-              ))}
-            </select>
+            <MaterialPicker items={catalog} valueField="item_code" allLabel="Tất cả vật tư" value={filters.material_key} onChange={(v) => setFilters((prev) => ({ ...prev, material_key: v, page: 1 }))} />
           </div>
           <div>
             <div style={{ fontSize: 12, color: 'var(--text3)', marginBottom: 4 }}>Loại giá</div>

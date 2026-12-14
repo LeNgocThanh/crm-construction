@@ -657,7 +657,7 @@ export default function InventoryDashboardPage() {
               <div style={{ fontSize: 11, color: 'var(--text3)', marginBottom: 4 }}>Đến ngày</div>
             <input className="input" type="date" value={filters.date_to} onChange={(e) => setFilters((prev) => ({ ...prev, date_to: e.target.value }))} />
           </div>
-          <button className="btn-primary" onClick={() => void loadDashboard(filters)}>Xem dashboard</button>
+          <button className="btn-primary" onClick={() => void loadDashboard(filters)}>Xem tổng quan</button>
         </div>
       </div>
 

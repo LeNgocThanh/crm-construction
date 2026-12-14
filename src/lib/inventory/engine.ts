@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { appendProjectLedgerFromInventoryTxn } from '@/lib/projects/material-ledger'
 
@@ -170,25 +171,30 @@ async function createInventoryPriceLog(args: {
 }
 
 export async function postInventoryTransaction(opts: PostInventoryOptions) {
+  return db.$transaction((tx) => postInventoryTransactionTx(tx as any, opts))
+}
+
+/** Ghi sổ phiếu kho bên trong một transaction có sẵn (dùng cho chuyển kho, trả về kho từ công trình…). */
+export async function postInventoryTransactionTx(tx: Prisma.TransactionClient, opts: PostInventoryOptions) {
   const allowNegative = !!opts.allowNegative
-  return db.$transaction(async (tx) => {
+  {
     const txn = await tx.inventoryTransaction.findUnique({
       where: { id: opts.txnId },
       include: { items: true },
     })
-    if (!txn) throw new Error('Khong tim thay phieu kho')
-    if (txn.status !== 'draft') throw new Error('Chi duoc ghi so phieu draft')
-    if (!txn.items.length) throw new Error('Phieu kho chua co dong vat tu')
+    if (!txn) throw new Error('Không tìm thấy phiếu kho')
+    if (txn.status !== 'draft') throw new Error('Chỉ ghi sổ được phiếu nháp')
+    if (!txn.items.length) throw new Error('Phiếu kho chưa có dòng vật tư')
 
     for (const item of txn.items) {
       const qty = toNum(item.quantity)
       if (txn.txn_type === 'adjust') {
-        if (qty === 0) throw new Error(`So luong dieu chinh phai khac 0: ${item.material_key}`)
+        if (qty === 0) throw new Error(`Số lượng điều chỉnh phải khác 0: ${item.material_key}`)
       } else {
-        if (qty <= 0) throw new Error(`So luong khong hop le: ${item.material_key}`)
+        if (qty <= 0) throw new Error(`Số lượng không hợp lệ: ${item.material_key}`)
       }
       const materialKey = String(item.material_key || '').trim()
-      if (!materialKey) throw new Error('Thieu material_key')
+      if (!materialKey) throw new Error('Thiếu mã vật tư')
 
       const stock = await tx.warehouseStock.findUnique({
         where: { warehouse_id_material_key: { warehouse_id: txn.warehouse_id, material_key: materialKey } },
@@ -211,10 +217,17 @@ export async function postInventoryTransaction(opts: PostInventoryOptions) {
       } else if (txn.txn_type === 'out' || txn.txn_type === 'transfer_out') {
         nextOnHand = prevOnHand - qty
         if (!allowNegative && nextOnHand < 0) {
-          throw new Error(`Khong du ton kho cho ${materialKey} (ton=${prevOnHand}, xuat=${qty})`)
+          throw new Error(`Không đủ tồn kho cho ${materialKey} (tồn ${prevOnHand}, cần xuất ${qty})`)
         }
         const usedAvg = prevAvgCost > 0 ? prevAvgCost : 0
         const outValue = Math.round(qty * usedAvg)
+        // Lưu giá vốn xuất vào dòng phiếu → thẻ kho và chi phí dự án có giá đúng
+        if ((item as any).id) {
+          await tx.inventoryTransactionItem.update({
+            where: { id: (item as any).id },
+            data: { unit_price: BigInt(usedAvg), line_total: BigInt(outValue) },
+          })
+        }
         nextStockValue = prevStockValue - outValue
         if (nextOnHand <= 0) {
           nextOnHand = 0
@@ -238,7 +251,7 @@ export async function postInventoryTransaction(opts: PostInventoryOptions) {
         }
         openReason = qty > 0 && prevOnHand <= 0 ? 'open_from_adjust' : 'auto_open_backfill'
       } else {
-        throw new Error(`Loai phieu khong ho tro: ${txn.txn_type}`)
+        throw new Error(`Loại phiếu không hỗ trợ: ${txn.txn_type}`)
       }
 
       const commonData: any = {
@@ -343,5 +356,5 @@ export async function postInventoryTransaction(opts: PostInventoryOptions) {
     })
     await appendProjectLedgerFromInventoryTxn(tx as any, posted.id, opts.actorUserId || null)
     return posted
-  })
+  }
 }

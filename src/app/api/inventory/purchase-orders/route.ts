@@ -2,157 +2,111 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requirePermission } from '@/lib/authz'
 import { PERMISSIONS } from '@/lib/permissions'
-import { purchaseOrderCode, serializePurchaseOrder, toOptionalNumber, syncPurchaseOrderReceiptSummary } from '@/lib/inventory/purchases'
-
-function dedupeMaterialKeys(items: any[]) {
-  const seen = new Set<string>()
-  for (const raw of items) {
-    const key = String(raw?.material_key || '').trim()
-    if (!key) continue
-    if (seen.has(key)) return key
-    seen.add(key)
-  }
-  return null
-}
+import {
+  ORDER_INCLUDE, PurchaseError, parseDate, parsePurchaseLines, purchaseErrorResponse, purchaseOrderCode, serializePurchaseOrder,
+} from '@/lib/inventory/purchases'
 
 export async function GET(req: NextRequest) {
   const auth = await requirePermission(PERMISSIONS.inventoryRead)
   if (auth.error) return auth.error
 
   const sp = new URL(req.url).searchParams
-  const warehouseId = String(sp.get('warehouse_id') || '').trim()
-  const supplierId = String(sp.get('supplier_id') || '').trim()
-  const requestId = String(sp.get('request_id') || '').trim()
-  const status = String(sp.get('status') || '').trim()
-  const q = String(sp.get('q') || '').trim()
+  const get = (k: string) => String(sp.get(k) || '').trim()
   const pageSize = Math.min(100, Math.max(1, Number(sp.get('page_size') || 30)))
   const page = Math.max(1, Number(sp.get('page') || 1))
-  const skip = (page - 1) * pageSize
 
-  const where: any = {}
-  if (warehouseId) where.warehouse_id = warehouseId
-  if (supplierId) where.supplier_id = supplierId
-  if (requestId) where.request_id = requestId
-  if (status) where.status = status
+  const base: any = {}
+  if (get('warehouse_id')) base.warehouse_id = get('warehouse_id')
+  if (get('supplier_id')) base.supplier_id = get('supplier_id')
+  if (get('request_id')) base.request_id = get('request_id')
+  const q = get('q')
   if (q) {
-    where.OR = [
+    base.OR = [
       { order_code: { contains: q, mode: 'insensitive' } },
       { note: { contains: q, mode: 'insensitive' } },
       { items: { some: { material_key: { contains: q, mode: 'insensitive' } } } },
       { items: { some: { material_name: { contains: q, mode: 'insensitive' } } } },
     ]
   }
+  const where = get('status') ? { ...base, status: get('status') } : base
 
-  const [total, rows] = await Promise.all([
-    (db as any).inventoryPurchaseOrder.count({ where }),
-    (db as any).inventoryPurchaseOrder.findMany({
+  const [total, groups, rows] = await Promise.all([
+    db.inventoryPurchaseOrder.count({ where }),
+    db.inventoryPurchaseOrder.groupBy({ by: ['status'], where: base, _count: { _all: true } }),
+    db.inventoryPurchaseOrder.findMany({
       where,
-      include: {
-        warehouse: { select: { id: true, warehouse_code: true, warehouse_name: true } },
-        supplier: { select: { id: true, supplier_code: true, supplier_name: true } },
-        request: { select: { id: true, request_code: true, status: true } },
-        items: true,
-      },
+      include: ORDER_INCLUDE,
       orderBy: [{ order_date: 'desc' }, { created_at: 'desc' }],
-      skip,
+      skip: (page - 1) * pageSize,
       take: pageSize,
     }),
   ])
 
   return NextResponse.json({
     data: rows.map(serializePurchaseOrder),
-    pagination: {
-      page,
-      page_size: pageSize,
-      total,
-      total_pages: Math.max(1, Math.ceil(total / pageSize)),
-    },
+    status_counts: Object.fromEntries(groups.map((g) => [g.status, g._count._all])),
+    pagination: { page, page_size: pageSize, total, total_pages: Math.max(1, Math.ceil(total / pageSize)) },
   })
 }
 
 export async function POST(req: NextRequest) {
   const access = await requirePermission(PERMISSIONS.inventoryManage)
   if (access.error) return access.error
-  const session: any = access.ctx!.session
+  const ctx = access.ctx!
+  const actor = ctx.username || ctx.userId
 
   const body = await req.json().catch(() => ({}))
-  const requestId = String(body?.request_id || '').trim()
-  const warehouseId = String(body?.warehouse_id || '').trim()
-  const supplierId = String(body?.supplier_id || '').trim()
-  if (!warehouseId || !supplierId) return NextResponse.json({ error: 'Thiếu kho hoặc nhà cung cấp' }, { status: 400 })
+  try {
+    const requestId = String(body?.request_id || '').trim()
+    const warehouseId = String(body?.warehouse_id || '').trim()
+    const supplierId = String(body?.supplier_id || '').trim()
+    if (!warehouseId) throw new PurchaseError('Chưa chọn kho nhận hàng')
+    if (!supplierId) throw new PurchaseError('Chưa chọn nhà cung cấp')
+    const lines = parsePurchaseLines(body?.items)
+    const confirm = !!body?.confirm
+    const noPrice = confirm ? lines.find((l) => !l.unit_price) : null
+    if (noPrice) throw new PurchaseError(`Chưa có đơn giá: ${noPrice.material_name || noPrice.material_key}`)
 
-  let sourceRequest: any = null
-  if (requestId) {
-    sourceRequest = await (db as any).inventoryPurchaseRequest.findUnique({
-      where: { id: requestId },
-      include: { items: true },
-    })
-    if (!sourceRequest) return NextResponse.json({ error: 'Không tìm thấy đề nghị mua nguồn' }, { status: 404 })
-    if (!['approved', 'ordered'].includes(String(sourceRequest.status || ''))) {
-      return NextResponse.json({ error: 'Chỉ tạo đơn mua từ đề nghị đã duyệt' }, { status: 400 })
-    }
-  }
-
-  const inputItems = Array.isArray(body?.items) && body.items.length ? body.items : (sourceRequest?.items || [])
-  if (!inputItems.length) return NextResponse.json({ error: 'Đơn mua cần ít nhất 1 dòng vật tư' }, { status: 400 })
-  const duplicate = dedupeMaterialKeys(inputItems)
-  if (duplicate) return NextResponse.json({ error: `Vật tư bị lặp trong đơn mua: ${duplicate}` }, { status: 400 })
-
-  const created = await db.$transaction(async (tx) => {
-    const order = await (tx as any).inventoryPurchaseOrder.create({
-      data: {
-        order_code: String(body?.order_code || '').trim() || purchaseOrderCode(),
-        request_id: requestId || null,
-        warehouse_id: warehouseId,
-        supplier_id: supplierId,
-        order_date: body?.order_date ? new Date(body.order_date) : new Date(),
-        expected_date: body?.expected_date ? new Date(body.expected_date) : null,
-        status: 'draft',
-        note: body?.note ? String(body.note) : null,
-        created_by: String(session.user.username || session.user.id || ''),
-      },
-    })
-
-    for (const raw of inputItems) {
-      const materialKey = String(raw?.material_key || '').trim()
-      const qty = toOptionalNumber(raw?.ordered_qty ?? raw?.quantity)
-      if (!materialKey || qty == null || qty <= 0) throw new Error(`Dòng vật tư không hợp lệ: ${materialKey || 'unknown'}`)
-      const unitPrice = toOptionalNumber(raw?.unit_price ?? raw?.suggested_unit_price)
-        await (tx as any).inventoryPurchaseOrderItem.create({
+    const created = await db.$transaction(async (tx) => {
+      let requestItems: { id: string; material_key: string }[] = []
+      if (requestId) {
+        const request = await tx.inventoryPurchaseRequest.findUnique({ where: { id: requestId }, include: { items: true } })
+        if (!request) throw new PurchaseError('Không tìm thấy đề nghị mua nguồn', 404)
+        const ok = await tx.inventoryPurchaseRequest.updateMany({
+          where: { id: requestId, status: { in: ['approved', 'ordered'] } },
+          data: { status: 'ordered' },
+        })
+        if (!ok.count) throw new PurchaseError('Chỉ tạo đơn mua từ đề nghị đã duyệt')
+        requestItems = request.items
+      }
+      return tx.inventoryPurchaseOrder.create({
         data: {
-          order_id: order.id,
-          request_item_id:
-            raw?.request_item_id
-              ? String(raw.request_item_id)
-              : (raw?.id && sourceRequest?.items?.some((x: any) => x.id === raw.id) ? String(raw.id) : null),
-          catalog_item_id: raw?.catalog_item_id ? String(raw.catalog_item_id) : null,
-          material_key: materialKey,
-          material_name: raw?.material_name ? String(raw.material_name) : null,
-          item_unit: raw?.item_unit ? String(raw.item_unit) : null,
-          ordered_qty: qty,
-          unit_price: unitPrice != null ? BigInt(Math.round(unitPrice)) : null,
-          note: raw?.note ? String(raw.note) : null,
+          order_code: String(body?.order_code || '').trim() || purchaseOrderCode(),
+          request_id: requestId || null,
+          warehouse_id: warehouseId,
+          supplier_id: supplierId,
+          order_date: parseDate(body?.order_date, 'Ngày đặt') || new Date(),
+          expected_date: parseDate(body?.expected_date, 'Ngày dự kiến nhận'),
+          status: confirm ? 'confirmed' : 'draft',
+          ...(confirm ? { confirmed_by: actor, confirmed_at: new Date() } : {}),
+          note: body?.note ? String(body.note).trim() : null,
+          created_by: actor,
+          items: {
+            createMany: {
+              data: lines.map(({ quantity, unit_price, ...l }) => ({
+                ...l,
+                request_item_id: requestItems.find((r) => r.material_key === l.material_key)?.id || null,
+                ordered_qty: quantity,
+                unit_price: unit_price != null ? BigInt(unit_price) : null,
+              })),
+            },
+          },
         },
+        include: ORDER_INCLUDE,
       })
-    }
-
-    if (requestId) {
-      await (tx as any).inventoryPurchaseRequest.update({
-        where: { id: requestId },
-        data: { status: 'ordered' },
-      })
-    }
-
-    return (tx as any).inventoryPurchaseOrder.findUnique({
-      where: { id: order.id },
-      include: {
-        warehouse: { select: { id: true, warehouse_code: true, warehouse_name: true } },
-        supplier: { select: { id: true, supplier_code: true, supplier_name: true } },
-        request: { select: { id: true, request_code: true, status: true } },
-        items: true,
-      },
-    })
-  })
-
-  return NextResponse.json({ data: serializePurchaseOrder(created) }, { status: 201 })
+    }, { timeout: 30000, maxWait: 10000 })
+    return NextResponse.json({ data: serializePurchaseOrder(created) }, { status: 201 })
+  } catch (err) {
+    return purchaseErrorResponse(err)
+  }
 }

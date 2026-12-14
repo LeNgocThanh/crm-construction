@@ -30,11 +30,11 @@ function formatDateTime(value?: string | null) {
 
 function priceKindLabel(value?: string | null) {
   switch (value) {
-    case 'inventory_in': return 'Nhap kho thuc te'
-    case 'transfer_in': return 'Nhap chuyen kho'
-    case 'direct_purchase': return 'Mua truc tiep'
-    case 'supplier_quote': return 'Gia NCC'
-    case 'manual': return 'Dieu chinh tay'
+    case 'inventory_in': return 'Nhập kho thực tế'
+    case 'transfer_in': return 'Nhập chuyển kho'
+    case 'direct_purchase': return 'Mua trực tiếp'
+    case 'supplier_quote': return 'Giá NCC'
+    case 'manual': return 'Điều chỉnh tay'
     default: return value || '-'
   }
 }
@@ -43,7 +43,7 @@ function sectionTable(title: string, headers: string[], rows: string[][]) {
   const head = headers.map((x) => `<th>${escapePrintHtml(x)}</th>`).join('')
   const body = rows.length
     ? rows.map((row) => `<tr>${row.map((cell) => `<td>${escapePrintHtml(cell)}</td>`).join('')}</tr>`).join('')
-    : `<tr><td colspan="${headers.length}">Khong co du lieu</td></tr>`
+    : `<tr><td colspan="${headers.length}">Không có dữ liệu</td></tr>`
   return `
     <section class="print-section">
       <div class="print-section-title">${escapePrintHtml(title)}</div>
@@ -74,14 +74,14 @@ export async function GET(req: NextRequest) {
 
   const summary = data.summary
   const summaryRows = [
-    ['Dong gia trong ky', String(summary.log_count || 0)],
-    ['Ma vat tu co bien dong', String(summary.material_count || 0)],
-    ['Nha cung cap co phat sinh', String(summary.supplier_count || 0)],
-    ['Don gia thuc te binh quan', formatMoney(summary.avg_actual_price)],
-    ['Don gia thap nhat', formatMoney(summary.min_actual_price)],
-    ['Don gia cao nhat', formatMoney(summary.max_actual_price)],
-    ['Vat tu tang gia', String(summary.increased_material_count || 0)],
-    ['Vat tu giam gia', String(summary.decreased_material_count || 0)],
+    ['Dòng giá trong kỳ', String(summary.log_count || 0)],
+    ['Mã vật tư có biến động', String(summary.material_count || 0)],
+    ['Nhà cung cấp có phát sinh', String(summary.supplier_count || 0)],
+    ['Đơn giá thực tế bình quân', formatMoney(summary.avg_actual_price)],
+    ['Đơn giá thấp nhất', formatMoney(summary.min_actual_price)],
+    ['Đơn giá cao nhất', formatMoney(summary.max_actual_price)],
+    ['Vật tư tăng giá', String(summary.increased_material_count || 0)],
+    ['Vật tư giảm giá', String(summary.decreased_material_count || 0)],
   ]
 
   const topIncreaseRows = data.top_material_increases.map((row: any) => [
@@ -105,7 +105,7 @@ export async function GET(req: NextRequest) {
   ])
 
   const supplierRows = data.top_supplier_changes.map((row: any) => [
-    row.supplier_name || 'Khong gan NCC',
+    row.supplier_name || 'Không gắn NCC',
     row.material_name || row.material_key || '',
     row.material_key || '',
     formatMoney(row.first_price),
@@ -115,7 +115,7 @@ export async function GET(req: NextRequest) {
   ])
 
   const compareRows = data.actual_vs_config.map((row: any) => [
-    row.supplier_name || 'Khong gan NCC',
+    row.supplier_name || 'Không gắn NCC',
     row.material_name || row.material_key || '',
     row.material_key || '',
     formatMoney(row.latest_actual_price),
@@ -129,7 +129,7 @@ export async function GET(req: NextRequest) {
     row.txn_code || '-',
     String(row.cycle_no ?? '-'),
     row.material_name || row.material_key || '',
-    row.supplier_name || 'Khong gan NCC',
+    row.supplier_name || 'Không gắn NCC',
     row.warehouse_name || '-',
     priceKindLabel(row.price_kind),
     String(Number(row.quantity || 0).toLocaleString('vi-VN')),
@@ -139,43 +139,43 @@ export async function GET(req: NextRequest) {
   ])
 
   const scopeHtml = `
-    Kho: <b>${escapePrintHtml(data.filters.warehouse_id || 'Tat ca')}</b> |
-    NCC: <b>${escapePrintHtml(data.filters.supplier_id || 'Tat ca')}</b> |
-    Vat tu: <b>${escapePrintHtml(data.filters.material_key || 'Tat ca')}</b> |
-    Loai gia: <b>${escapePrintHtml(data.filters.price_kind || 'Tat ca')}</b> |
+    Kho: <b>${escapePrintHtml(data.filters.warehouse_id || 'Tất cả')}</b> |
+    NCC: <b>${escapePrintHtml(data.filters.supplier_id || 'Tất cả')}</b> |
+    Vat tu: <b>${escapePrintHtml(data.filters.material_key || 'Tất cả')}</b> |
+    Loai gia: <b>${escapePrintHtml(data.filters.price_kind || 'Tất cả')}</b> |
     Tu ngay: <b>${escapePrintHtml(formatDateTime(data.filters.date_from))}</b> |
     Den ngay: <b>${escapePrintHtml(formatDateTime(data.filters.date_to))}</b>
   `
 
   const summaryHtml = `
     <div class="print-summary-grid">
-      <div class="print-summary-card"><div class="print-summary-key">Dong gia trong ky</div><div class="print-summary-value">${escapePrintHtml(summary.log_count)}</div></div>
-      <div class="print-summary-card"><div class="print-summary-key">Ma vat tu bien dong</div><div class="print-summary-value">${escapePrintHtml(summary.material_count)}</div></div>
-      <div class="print-summary-card"><div class="print-summary-key">NCC co phat sinh</div><div class="print-summary-value">${escapePrintHtml(summary.supplier_count)}</div></div>
-      <div class="print-summary-card"><div class="print-summary-key">Don gia binh quan</div><div class="print-summary-value">${escapePrintHtml(formatMoney(summary.avg_actual_price))}</div></div>
+      <div class="print-summary-card"><div class="print-summary-key">Dòng giá trong kỳ</div><div class="print-summary-value">${escapePrintHtml(summary.log_count)}</div></div>
+      <div class="print-summary-card"><div class="print-summary-key">Mã vật tư biến động</div><div class="print-summary-value">${escapePrintHtml(summary.material_count)}</div></div>
+      <div class="print-summary-card"><div class="print-summary-key">NCC có phát sinh</div><div class="print-summary-value">${escapePrintHtml(summary.supplier_count)}</div></div>
+      <div class="print-summary-card"><div class="print-summary-key">Đơn giá bình quân</div><div class="print-summary-value">${escapePrintHtml(formatMoney(summary.avg_actual_price))}</div></div>
     </div>
   `
 
   const bodyHtml = `
     ${summaryHtml}
-    ${sectionTable('Tong hop chi so', ['Chi so', 'Gia tri'], summaryRows)}
-    ${sectionTable('Vat tu tang gia manh trong ky', ['Vat tu', 'Ma vat tu', 'Don vi', 'Dau ky', 'Cuoi ky', 'Bien dong', '%'], topIncreaseRows)}
-    ${sectionTable('Vat tu giam gia manh trong ky', ['Vat tu', 'Ma vat tu', 'Don vi', 'Dau ky', 'Cuoi ky', 'Bien dong', '%'], topDecreaseRows)}
-    ${sectionTable('NCC / vat tu bien dong manh', ['NCC', 'Vat tu', 'Ma vat tu', 'Dau ky', 'Cuoi ky', 'Bien dong', '%'], supplierRows)}
-    ${sectionTable('So sanh gia cau hinh va gia thuc te', ['NCC', 'Vat tu', 'Ma vat tu', 'Gia thuc te', 'Gia cau hinh', 'Lech', '%'], compareRows)}
-    ${sectionTable('Lich su gia thuc te', ['Thoi diem', 'Phieu', 'Vong gia', 'Vat tu', 'NCC', 'Kho', 'Loai gia', 'So luong', 'Don gia thuc te', 'Gia cau hinh', 'Lech'], logRows)}
+    ${sectionTable('Tổng hợp chỉ số', ['Chỉ số', 'Giá trị'], summaryRows)}
+    ${sectionTable('Vật tư tăng giá mạnh trong kỳ', ['Vật tư', 'Mã vật tư', 'Đơn vị', 'Đầu kỳ', 'Cuối kỳ', 'Biến động', '%'], topIncreaseRows)}
+    ${sectionTable('Vật tư giảm giá mạnh trong kỳ', ['Vật tư', 'Mã vật tư', 'Đơn vị', 'Đầu kỳ', 'Cuối kỳ', 'Biến động', '%'], topDecreaseRows)}
+    ${sectionTable('NCC / vật tư biến động mạnh', ['NCC', 'Vật tư', 'Mã vật tư', 'Đầu kỳ', 'Cuối kỳ', 'Biến động', '%'], supplierRows)}
+    ${sectionTable('So sánh giá cấu hình và giá thực tế', ['NCC', 'Vật tư', 'Mã vật tư', 'Giá thực tế', 'Giá cấu hình', 'Lech', '%'], compareRows)}
+    ${sectionTable('Lịch sử giá thực tế', ['Thời điểm', 'Phieu', 'Vòng giá', 'Vật tư', 'NCC', 'Kho', 'Loại giá', 'Số lượng', 'Đơn giá thực tế', 'Giá cấu hình', 'Lech'], logRows)}
   `
 
   const headerHtml = renderPrintHeaderHtml({
-    title: 'Bao cao bien dong gia vat tu',
-    subtitle: 'Bao cao theo ky cho kho, nha cung cap va gia thuc te so voi gia cau hinh.',
+    title: 'Báo cáo biến động giá vật tư',
+    subtitle: 'Báo cáo theo kỳ cho kho, nhà cung cấp và giá thực tế so với giá cấu hình.',
     code: 'INV-PRICE-REPORT',
-    printedBy: auth.ctx?.session?.user?.username || 'He thong',
+    printedBy: auth.ctx?.session?.user?.username || 'Hệ thống',
     printedAt: new Date().toLocaleString('vi-VN'),
   }, scopeHtml, brand)
 
   const html = renderPrintShellHtml({
-    titleTag: 'Bao cao bien dong gia vat tu',
+    titleTag: 'Báo cáo biến động giá vật tư',
     headerHtml,
     bodyHtml,
     brand,

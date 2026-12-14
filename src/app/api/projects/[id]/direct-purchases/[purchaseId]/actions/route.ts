@@ -1,3 +1,4 @@
+import { appendExpenseConsumeRows } from '@/lib/projects/material-ledger'
 import { NextRequest, NextResponse } from 'next/server'
 import { requirePermission } from '@/lib/authz'
 import { PERMISSIONS } from '@/lib/permissions'
@@ -73,28 +74,31 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
         where: { source_type: 'direct_purchase', source_id: row.id },
       })
       if (existed === 0) {
+        const inRows: any[] = []
         for (const it of row.items || []) {
           if (Number(it.quantity || 0) <= 0) continue
-          await (tx as any).projectMaterialLedger.create({
-            data: {
-              project_id: projectId,
-              direction: 'in',
-              source_type: 'direct_purchase',
-              source_id: row.id,
-              supplier_id: row.supplier_id || null,
-              catalog_item_id: it.catalog_item_id || null,
-              material_key: String(it.material_key || ''),
-              material_name: it.material_name || null,
-              item_unit: it.item_unit || null,
-              quantity: Number(it.quantity || 0),
-              unit_price: it.unit_price ?? null,
-              line_total: it.line_total ?? null,
-              note: row.purchase_code || null,
-              happened_at: row.purchase_date || new Date(),
-              created_by: String(session.user.id || '') || null,
-            },
-          })
+          const inData = {
+            project_id: projectId,
+            direction: 'in',
+            source_type: 'direct_purchase',
+            source_id: row.id,
+            supplier_id: row.supplier_id || null,
+            catalog_item_id: it.catalog_item_id || null,
+            material_key: String(it.material_key || ''),
+            material_name: it.material_name || null,
+            item_unit: it.item_unit || null,
+            quantity: Number(it.quantity || 0),
+            unit_price: it.unit_price ?? null,
+            line_total: it.line_total ?? null,
+            note: row.purchase_code || null,
+            happened_at: row.purchase_date || new Date(),
+            created_by: String(session.user.id || '') || null,
+          }
+          await (tx as any).projectMaterialLedger.create({ data: inData })
+          inRows.push(inData)
         }
+        // Vật tư "xuất là tính chi phí": mua về là coi như dùng hết
+        await appendExpenseConsumeRows(tx as any, inRows)
       }
       return row
     })
