@@ -85,7 +85,6 @@ export async function POST(req: NextRequest) {
     if (useSecret) { writeEnvKey('TELEGRAM_WEBHOOK_SECRET', useSecret); saved.push('TELEGRAM_WEBHOOK_SECRET') }
     if (cleanUrl)  {
       writeEnvKey('NEXTAUTH_URL',    cleanUrl)
-      writeEnvKey('UPLOAD_URL_BASE', `${cleanUrl}/uploads`)
       saved.push('NEXTAUTH_URL')
     }
     writeEnvKey('BOT_MOCK_MODE', 'false')

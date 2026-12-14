@@ -5,7 +5,7 @@ import { Inter } from "next/font/google";
 import { cn } from "@/lib/utils";
 import {Toaster} from '@/components/ui/sonner';
 
-const geist = Inter({subsets:['latin'],variable:'--font-sans'});
+const geist = Inter({subsets:['latin','vietnamese'],variable:'--font-sans',display:'swap'});
 
 export const metadata: Metadata = {
   title: 'CRM Construction',

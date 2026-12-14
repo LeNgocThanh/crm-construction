@@ -4,7 +4,7 @@ import { useLayout } from './ThemeProvider'
 
 export default function ClientLayout({ children }: { children: React.ReactNode }) {
   const { sidebarOpen, isMobile } = useLayout()
-  const marginLeft = (!isMobile && sidebarOpen) ? 220 : 0
+  const marginLeft = (!isMobile && sidebarOpen) ? 232 : 0
 
   return (
     <main

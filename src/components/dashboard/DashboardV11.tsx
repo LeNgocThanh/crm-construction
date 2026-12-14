@@ -252,7 +252,7 @@ export default function DashboardV11({ username, role, roleKeys }: { username: s
         <KpiCard label="Dự án" value={overview.total_projects} tone="green" href="/projects" sub={`${overview.active_projects} đang vận hành`} />
         <KpiCard label="Next Action mở" value={overview.open_actions} tone="orange" href="/customers/workboard" sub={`${overview.overdue_actions} quá hạn`} />
         <KpiCard label="Hội thoại đang theo dõi" value={overview.active_conversations} tone="yellow" href="/conversations" sub={`${overview.urgent_conversations} cần ưu tiên`} />
-        <KpiCard label="Dự toán đã gửi tháng này" value={overview.estimate_dispatches_this_month} tone="blue" href="/estimates" />
+        <KpiCard label="Dự toán đã gửi tháng này" value={overview.estimate_dispatches_this_month} tone="blue" href="/estimates/saved" />
         <KpiCard label="Khách chưa xác thực" value={overview.unverified_customers} tone="red" href="/customers" />
       </div>
 

@@ -153,17 +153,11 @@ const NAV_GROUPS: NavGroup[] = [
     key: 'projects',
     title: 'Dự Án',
     items: [
-      { href: '/projects', label: 'Dự án XD', icon: Icons.projects, roles: ['admin', 'manager', 'sales'] },
+      { href: '/projects', label: 'Dự án', icon: Icons.projects, roles: ['admin', 'manager', 'sales'] },
+      { href: '/projects/reports', label: 'Tổng quan & báo cáo', icon: Icons.analytics, roles: ['admin', 'manager', 'sales'] },
+      { href: '/projects/diary-manager', label: 'Giám sát nhật ký', icon: Icons.reports, roles: ['admin', 'manager', 'sales'] },
       { href: '/subcontractors', label: 'Thầu phụ', icon: Icons.users, roles: ['admin', 'manager'] },
-      { href: '/projects/dashboard', label: 'Dashboard dự án', icon: Icons.analytics, roles: ['admin', 'manager', 'sales'] },
-      { href: '/projects/diary-manager', label: 'Giám sát nhật ký', icon: Icons.analytics, roles: ['admin', 'manager', 'sales'] },
-      { href: '/projects/reports', label: 'Báo cáo dự án', icon: Icons.reports, roles: ['admin', 'manager', 'sales'] },
-      { href: '/settings/project-statuses', label: 'Trạng thái dự án', icon: Icons.settings, roles: ['admin', 'manager'] },
-      { href: '/settings/project-status-transition-rules', label: 'Rule chuyển trạng thái', icon: Icons.settings, roles: ['admin', 'manager'] },
-      { href: '/settings/project-milestone-definitions', label: 'Mốc gốc dự án', icon: Icons.settings, roles: ['admin', 'manager'] },
-      { href: '/settings/project-milestone-rules', label: 'Rule cảnh báo mốc', icon: Icons.settings, roles: ['admin', 'manager'] },
-      { href: '/settings/project-milestone-templates', label: 'Mẫu tiến độ dự án', icon: Icons.settings, roles: ['admin', 'manager', 'sales'] },
-      { href: '/settings/project-milestone-statuses', label: 'Mốc dự án (status)', icon: Icons.settings, roles: ['admin', 'manager'] },
+      { href: '/settings/project-config', label: 'Cấu hình dự án', icon: Icons.settings, roles: ['admin', 'manager'] },
     ],
   },
   {
@@ -214,21 +208,18 @@ const NAV_GROUPS: NavGroup[] = [
     key: 'estimate',
     title: 'Dự Toán',
     items: [
-      { href: '/estimates', label: 'Khái toán nhanh', icon: Icons.estimate, roles: ['admin', 'manager', 'sales'] },
-      { href: '/estimates/extract', label: 'Bóc tách dự toán', icon: Icons.extract, roles: ['admin', 'manager', 'sales'] },
+      { href: '/estimates/generate-v2', label: 'Dự toán theo kích thước', icon: Icons.estimate, roles: ['admin', 'manager', 'sales'] },
+      { href: '/estimates/extract', label: 'Nhập từ văn bản (AI)', icon: Icons.extract, roles: ['admin', 'manager', 'sales'] },
 
-      { href: '/estimates/assemblies', label: 'Bóc tách theo text', icon: Icons.extract, roles: ['admin', 'manager', 'sales'] },
-      { href: '/estimates/assemblies/designer-2d', label: 'Bóc tách 2D', icon: Icons.projects, roles: ['admin', 'manager', 'sales'] },
-      { href: '/estimates/assemblies/designer-3d', label: 'Bóc tách 3D', icon: Icons.projects, roles: ['admin', 'manager', 'sales'] },
-      { href: '/estimates/assemblies/result-v2', label: 'Dự toán theo block', icon: Icons.generate, roles: ['admin', 'manager', 'sales'] },
+      { href: '/estimates/assemblies', label: 'Phương án khối', icon: Icons.extract, roles: ['admin', 'manager', 'sales'] },
+      { href: '/estimates/assemblies/designer-2d', label: 'Dựng khối 2D', icon: Icons.projects, roles: ['admin', 'manager', 'sales'] },
+      { href: '/estimates/assemblies/designer-3d', label: 'Dựng khối 3D', icon: Icons.projects, roles: ['admin', 'manager', 'sales'] },
+      { href: '/estimates/assemblies/result-v2', label: 'Dự toán theo khối', icon: Icons.generate, roles: ['admin', 'manager', 'sales'] },
+      { href: '/estimates/saved', label: 'Dự toán đã lưu', icon: Icons.logs, roles: ['admin', 'manager', 'sales'] },
 
-      { href: '/settings/estimate-knowledge', label: 'Dữ liệu gốc', icon: Icons.extract, roles: ['admin', 'manager'] },
-      { href: '/settings/assembly-presets', label: 'Preset khối 2D/3D', icon: Icons.settings, roles: ['admin', 'manager'] },
-      { href: '/settings/assembly-template-bundles', label: 'Rule block -> template', icon: Icons.settings, roles: ['admin', 'manager'] },
-      { href: '/settings/estimate-taxonomies', label: 'Danh mục khái toán', icon: Icons.settings, roles: ['admin', 'manager'] },
-      { href: '/settings/estimate-context-profiles', label: 'Profile hệ số bối cảnh', icon: Icons.settings, roles: ['admin', 'manager'] },
-      { href: '/settings/estimate-coefficients', label: 'Hệ số tính', icon: Icons.settings, roles: ['admin', 'manager'] },
-      { href: '/settings/estimate-v2', label: 'Dự toán sơ bộ Admin', icon: Icons.generate, roles: ['admin', 'manager'] },
+      { href: '/settings/estimate-v2', label: 'Thư viện định mức', icon: Icons.generate, roles: ['admin', 'manager'] },
+      { href: '/settings/estimate-knowledge', label: 'Bảng giá vật tư dự toán', icon: Icons.settings, roles: ['admin', 'manager'] },
+      { href: '/settings/estimate-config', label: 'Danh mục & tham số', icon: Icons.settings, roles: ['admin', 'manager'] },
     ],
   },
   {
@@ -259,6 +250,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/settings/setup', label: 'Setup Webhook', icon: Icons.webhook, roles: ['admin', 'manager'] },
       { href: '/settings/webhook-logs', label: 'Webhook Logs', icon: Icons.logs, roles: ['admin', 'manager'] },
       { href: '/settings/rag', label: 'RAG Knowledge', icon: Icons.rag, roles: ['admin', 'manager'] },
+      { href: '/settings/cloudinary', label: 'Lưu trữ file (Cloudinary)', icon: Icons.settings, roles: ['admin'] },
       
       { href: '/settings/sla-policies', label: 'SLA Policies', icon: Icons.settings, roles: ['admin', 'manager'] },
       { href: '/settings/print-brand', label: 'Mẫu in thương hiệu', icon: Icons.settings, roles: ['admin', 'manager'] },
@@ -287,11 +279,16 @@ export default function Sidebar({ username, role, roleKeys, groupName }: Sidebar
   const { sidebarOpen, toggleSidebar, closeSidebar, isMobile } = useLayout()
   const effectiveRoleKeys = (roleKeys && roleKeys.length ? roleKeys : [role]) as UserRole[]
 
-  const exactOnlyHrefs = new Set(['/dashboard', '/estimates', '/estimates/assemblies'])
-  const isActive = (href: string) => {
+  const exactOnlyHrefs = new Set(['/dashboard', '/estimates/assemblies'])
+  const matches = (href: string) => {
     if (exactOnlyHrefs.has(href)) return pathname === href
     return pathname === href || pathname.startsWith(`${href}/`)
   }
+  // Chỉ sáng mục khớp dài nhất (vd. /projects/reports không làm sáng cả /projects)
+  const activeHref = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.href))
+    .filter(matches)
+    .sort((a, b) => b.length - a.length)[0]
+  const isActive = (href: string) => href === activeHref
   const isOpen = sidebarOpen
   const roleStyle = ROLE_COLOR[role]
 
@@ -302,7 +299,7 @@ export default function Sidebar({ username, role, roleKeys, groupName }: Sidebar
         .sidebar-inner::-webkit-scrollbar { width: 3px; }
         .sidebar-inner::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: 99px; }
         .nav-link { transition: background 0.15s, color 0.15s, border-color 0.15s; }
-        .nav-link:hover:not(.active) { background: rgba(255,255,255,0.04) !important; color: rgba(255,255,255,0.85) !important; }
+        .nav-link:hover:not(.active) { background: rgba(255,255,255,0.07) !important; color: #fff !important; }
         .nav-link .icon-wrap { transition: transform 0.15s; }
         .nav-link:hover .icon-wrap { transform: translateX(1px); }
         .signout-btn:hover { background: rgba(255,255,255,0.06) !important; color: #F87171 !important; }
@@ -370,7 +367,7 @@ export default function Sidebar({ username, role, roleKeys, groupName }: Sidebar
                 <div style={{ fontSize: 13, fontWeight: 700, color: '#fff', lineHeight: 1.2, letterSpacing: '-0.2px' }}>
                   Construction
                 </div>
-                <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)', letterSpacing: '0.05em', fontWeight: 500 }}>
+                <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.55)', letterSpacing: '0.05em', fontWeight: 500 }}>
                   CRM Platform
                 </div>
               </div>
@@ -384,7 +381,7 @@ export default function Sidebar({ username, role, roleKeys, groupName }: Sidebar
                 width: 26, height: 26, borderRadius: 6, flexShrink: 0,
                 background: 'transparent',
                 border: '1px solid rgba(255,255,255,0.08)',
-                color: 'rgba(255,255,255,0.3)',
+                color: 'rgba(255,255,255,0.6)',
                 cursor: 'pointer',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 transition: 'all 0.15s',
@@ -414,7 +411,7 @@ export default function Sidebar({ username, role, roleKeys, groupName }: Sidebar
                     fontWeight: 700,
                     letterSpacing: '0.1em',
                     textTransform: 'uppercase',
-                    color: 'rgba(255,255,255,0.2)',
+                    color: 'rgba(255,255,255,0.45)',
                     padding: '0 8px 6px',
                   }}>
                     {group.title}
@@ -441,7 +438,7 @@ export default function Sidebar({ username, role, roleKeys, groupName }: Sidebar
                             : 'transparent',
                           color: active
                             ? '#a5b4fc'
-                            : 'rgba(255,255,255,0.45)',
+                            : 'rgba(255,255,255,0.78)',
                           fontWeight: active ? 600 : 400,
                           fontSize: 12.5,
                           position: 'relative',
@@ -457,7 +454,7 @@ export default function Sidebar({ username, role, roleKeys, groupName }: Sidebar
                             alignItems: 'center',
                             justifyContent: 'center',
                             flexShrink: 0,
-                            opacity: active ? 1 : 0.6,
+                            opacity: active ? 1 : 0.85,
                             color: active ? '#818cf8' : 'inherit',
                           }}
                         >
@@ -525,7 +522,7 @@ export default function Sidebar({ username, role, roleKeys, groupName }: Sidebar
                   </Link>
                   {groupName && (
                     <div style={{
-                      fontSize: 10.5, color: 'rgba(255,255,255,0.3)',
+                      fontSize: 10.5, color: 'rgba(255,255,255,0.6)',
                       overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                       lineHeight: 1.3, marginTop: 1,
                     }}>
@@ -553,7 +550,7 @@ export default function Sidebar({ username, role, roleKeys, groupName }: Sidebar
                   style={{
                     background: 'transparent',
                     border: 'none',
-                    color: 'rgba(255,255,255,0.25)',
+                    color: 'rgba(255,255,255,0.55)',
                     cursor: 'pointer',
                     padding: '4px 6px',
                     borderRadius: 5,

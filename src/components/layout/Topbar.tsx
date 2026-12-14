@@ -70,7 +70,7 @@ function GlobalSearch() {
               <span style={{fontSize:16, color:'var(--text3)'}}>🔍</span>
               <input ref={inputRef} value={query} onChange={e => setQuery(e.target.value)}
                 placeholder="Tìm SĐT, tên khách hàng, địa chỉ..."
-                style={{ flex:1, background:'transparent', border:'none', outline:'none', color:'var(--text)', fontSize:15, fontFamily:'DM Sans,sans-serif' }}
+                style={{ flex:1, background:'transparent', border:'none', outline:'none', color:'var(--text)', fontSize:15, fontFamily:'inherit' }}
                 autoFocus />
               {loading && <span className="spinner" style={{width:16,height:16,flexShrink:0}} />}
               {!loading && query && <button onClick={() => setQuery('')} style={{background:'none',border:'none',color:'var(--text3)',cursor:'pointer',fontSize:18}}>×</button>}
@@ -590,7 +590,7 @@ export default function Topbar() {
   return (
     <div className="topbar-el" style={{
       position:'fixed', top:0,
-      left: (!isMobile && sidebarOpen) ? 220 : 0,
+      left: (!isMobile && sidebarOpen) ? 232 : 0,
       right:0, zIndex:50,
       height:56,
       background:'color-mix(in srgb, var(--bg) 90%, transparent)',

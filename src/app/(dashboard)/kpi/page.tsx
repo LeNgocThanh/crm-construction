@@ -61,7 +61,7 @@ function ColumnChart({ salesList, months }: { salesList: string[]; months: Month
                 </g>
               )
             })}
-            <text x={cx} y={H - 6} textAnchor="middle" fontSize="9" fill={C.text3} fontFamily="DM Sans,sans-serif">
+            <text x={cx} y={H - 6} textAnchor="middle" fontSize="9" fill={C.text3} fontFamily="inherit">
               {username.length > 8 ? username.slice(0, 7) + '…' : username}
             </text>
           </g>
