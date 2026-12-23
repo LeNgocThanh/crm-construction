@@ -239,7 +239,7 @@ function getComponentFieldFlags(componentType?: string) {
 
 function sanitizeDraftByComponentType<T extends Record<string, any>>(componentType: string, draft: T): T {
   const flags = getComponentFieldFlags(componentType)
-  const next = { ...draft }
+  const next: Record<string, any> = { ...draft }
   if (!flags.isRoom) {
     next.space_type = ''
     next.space_profile = ''
@@ -257,7 +257,7 @@ function sanitizeDraftByComponentType<T extends Record<string, any>>(componentTy
   for (const feature of BLOCK_FEATURE_OPTIONS) {
     if (!flags.allowedFeatureKeys.has(feature.key)) next[feature.key] = false
   }
-  return next
+  return next as T
 }
 
 function buildSemanticHints(input: {

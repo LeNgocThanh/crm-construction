@@ -1,5 +1,4 @@
 import type { Metadata } from 'next'
-// @ts-expect-error CSS side-effect imports are handled by Next.js.
 import './globals.css'
 import { Inter } from "next/font/google";
 import { cn } from "@/lib/utils";

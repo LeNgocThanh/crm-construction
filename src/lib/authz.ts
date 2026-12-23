@@ -1,11 +1,11 @@
-import { getServerSession } from 'next-auth'
+import { getServerSession, type Session } from 'next-auth'
 import { NextResponse } from 'next/server'
 import { authOptions } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { ACCOUNT_TYPES, type AccountTypeKey, type PermissionKey } from '@/lib/permissions'
 
 export type AuthzContext = {
-  session: Awaited<ReturnType<typeof getServerSession>>
+  session: Session
   userId: string
   username: string
   role: string

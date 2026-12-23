@@ -13,6 +13,15 @@ export type PrintBrandSettings = {
   footerText: string
 }
 
+/** Thông tin đầu trang của một bản in */
+export type PrintBrandMeta = {
+  title: string
+  subtitle?: string | null
+  code?: string | null
+  printedBy?: string | null
+  printedAt?: string | null
+}
+
 export const PRINT_BRAND_DEFAULT: PrintBrandSettings = {
   brandName: 'TidiCons',
   legalName: 'CRM Construction',

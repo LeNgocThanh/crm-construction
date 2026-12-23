@@ -286,7 +286,7 @@ function getComponentFieldFlags(componentType?: string) {
 
 function sanitizeBlockDraftByComponentType<T extends Record<string, any>>(componentType: string, draft: T): T {
   const flags = getComponentFieldFlags(componentType)
-  const next = { ...draft }
+  const next: Record<string, any> = { ...draft }
   if (!flags.isRoom) {
     next.room_type = ''
     next.space_type = ''
@@ -302,7 +302,7 @@ function sanitizeBlockDraftByComponentType<T extends Record<string, any>>(compon
   for (const feature of BLOCK_FEATURE_OPTIONS) {
     if (!flags.allowedFeatureKeys.has(feature.key)) next[feature.key] = false
   }
-  return next
+  return next as T
 }
 
 function buildSemanticHints(input: {
@@ -646,6 +646,8 @@ export default function AssemblyDesigner2DPage() {
     locked: false,
     wall_area_m2: '',
     wall_length_m: '',
+    facade_role: '',
+    opening_preset: '',
     extra_json_text: '',
   })
   const assemblyDetailCacheRef = useRef<Record<string, AssemblyDetail>>({})

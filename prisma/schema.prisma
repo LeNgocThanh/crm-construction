@@ -2412,49 +2412,10 @@ model EstimationCoefficientConfig {
   @@map("estimation_coefficient_configs")
 }
 
-model EstimationRecipe {
-  id          String   @id @default(uuid())
-  recipe_key  String   @unique // nha_co_dien_loai_1 | nha_pho_tieu_chuan | ...
-  recipe_name String
-  house_type  String? // Nha pho | Biet thu | Nha cap 4 | ...
-  style       String? // co_dien | hien_dai | ...
-  level       String? // loai_1 | loai_2 | ...
-  description String?  @db.Text
-  is_active   Boolean  @default(true)
-  created_at  DateTime @default(now())
-  updated_at  DateTime @updatedAt
-
-  items  EstimationRecipeItem[]
-  quotes EstimationQuote[]
-
-  @@index([house_type, style, level])
-  @@map("estimation_recipes")
-}
-
-model EstimationRecipeItem {
-  id              String   @id @default(uuid())
-  recipe_id       String
-  material_key    String
-  material_name   String?
-  ratio_percent   Float? // VÃ­ dá»¥ cÃ¡t 12% trong nhÃ³m VL chÃ­nh
-  quantity_per_m2 Float? // Hoáº·c Ä‘á»‹nh má»©c theo m2
-  waste_factor    Float? // Há»‡ sá»‘ hao há»¥t (vd 0.03 = 3%)
-  note            String?  @db.Text
-  sort_order      Int      @default(0)
-  created_at      DateTime @default(now())
-  updated_at      DateTime @updatedAt
-
-  recipe EstimationRecipe @relation(fields: [recipe_id], references: [id], onDelete: Cascade)
-
-  @@unique([recipe_id, material_key])
-  @@index([recipe_id, sort_order])
-  @@map("estimation_recipe_items")
-}
-
 model EstimationQuote {
   id               String   @id @default(uuid())
   customer_id      String?
-  recipe_id        String?
+  recipe_id        String? // dự toán engine v1 cũ; bảng recipe đã bỏ
   recipe_key       String?
   recipe_name      String?
   region_code      String?
@@ -2479,7 +2440,6 @@ model EstimationQuote {
   updated_at       DateTime @updatedAt
 
   customer      Customer?                  @relation(fields: [customer_id], references: [id], onDelete: SetNull)
-  recipe        EstimationRecipe?          @relation(fields: [recipe_id], references: [id], onDelete: SetNull)
   items         EstimationQuoteItem[]
   dispatches    CustomerEstimateDispatch[]
   project_links ProjectEstimateLink[]

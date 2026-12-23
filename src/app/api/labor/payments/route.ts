@@ -71,7 +71,7 @@ async function validateBatchLinkedPayment(input: {
     resolvedWorkerId = String(engagement?.worker_id || '').trim()
   }
 
-  const validWorkerIds = Array.from(new Set(linkedAttendances.map((x: any) => String(x?.worker_id || '').trim()).filter(Boolean)))
+  const validWorkerIds: string[] = Array.from(new Set<string>(linkedAttendances.map((x: any) => String(x?.worker_id || '').trim()).filter(Boolean)))
   if (!resolvedWorkerId && validWorkerIds.length === 1) {
     resolvedWorkerId = validWorkerIds[0]
   }

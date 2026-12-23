@@ -53,7 +53,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     new Set([
       ...sharedFacts.forced_template_ids_from_blocks,
       ...sharedFacts.forced_template_ids_from_bundles,
-    ])
+    ].map((x) => String(x)))
   )
 
   const input: any = {
