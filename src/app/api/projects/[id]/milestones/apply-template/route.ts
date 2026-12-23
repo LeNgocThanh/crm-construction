@@ -11,12 +11,12 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const body = await req.json().catch(() => ({}))
   const templateId = String(body?.template_id || '').trim()
-  if (!templateId) return NextResponse.json({ error: 'Thieu template_id' }, { status: 400 })
+  if (!templateId) return NextResponse.json({ error: 'Chưa chọn mẫu tiến độ' }, { status: 400 })
   const mode = String(body?.mode || 'append').trim() // append | replace
   const baseDateRaw = body?.base_date ? String(body.base_date).trim() : ''
   const baseDate = baseDateRaw ? new Date(baseDateRaw) : null
   if (baseDateRaw && Number.isNaN(baseDate?.getTime())) {
-    return NextResponse.json({ error: 'base_date_khong_hop_le' }, { status: 400 })
+    return NextResponse.json({ error: 'Ngày bắt đầu không hợp lệ' }, { status: 400 })
   }
 
   const template = await (db as any).projectMilestoneTemplate.findFirst({
@@ -28,15 +28,15 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       },
     },
   })
-  if (!template) return NextResponse.json({ error: 'Khong tim thay mau tien do' }, { status: 404 })
-  if (!template.items?.length) return NextResponse.json({ error: 'Mau tien do khong co moc nao' }, { status: 400 })
+  if (!template) return NextResponse.json({ error: 'Không tìm thấy mẫu tiến độ' }, { status: 404 })
+  if (!template.items?.length) return NextResponse.json({ error: 'Mẫu tiến độ chưa có mốc nào' }, { status: 400 })
   const hasDueOffset = template.items.some((x: any) => x?.due_offset_days != null)
   if (hasDueOffset && !baseDate) {
-    return NextResponse.json({ error: 'Thieu moc_dau_de_tinh_thoi_han_hoan_thanh' }, { status: 400 })
+    return NextResponse.json({ error: 'Mẫu này tính hạn theo số ngày, cần nhập ngày bắt đầu' }, { status: 400 })
   }
 
   const project = await db.constructionProject.findUnique({ where: { id: params.id }, select: { id: true, customer_id: true } })
-  if (!project) return NextResponse.json({ error: 'Khong tim thay du an' }, { status: 404 })
+  if (!project) return NextResponse.json({ error: 'Không tìm thấy dự án' }, { status: 404 })
 
   const createdCount = await db.$transaction(async (tx) => {
     if (mode === 'replace') {
@@ -73,7 +73,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     project_id: params.id,
     customer_id: project.customer_id || null,
     event_key: 'milestone_template_applied',
-    title: 'Ap mau tien do vao du an',
+    title: 'Áp mẫu tiến độ vào dự án',
     description: `${template.template_name} (${mode === 'replace' ? 'thay the' : 'bo sung'})`,
     actor_user_id: String(session.user.id || '') || null,
     metadata_json: {

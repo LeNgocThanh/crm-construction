@@ -357,7 +357,7 @@ export default function ProjectOverviewPage() {
     })
   }
   if (Array.isArray(executionAxis?.warnings)) {
-    executionAxis.warnings.forEach((w: string) => attention.push({ level: 'blue', text: String(w), href: `/projects/${id}/planning`, action: 'Kế hoạch' }))
+    executionAxis.warnings.forEach((w: string) => attention.push({ level: 'blue', text: String(w), href: `/projects/${id}/planning/resources`, action: 'Kế hoạch' }))
   }
   if (!milestones.length) attention.push({ level: 'blue', text: 'Dự án chưa có mốc tiến độ — áp dụng mẫu tiến độ để bắt đầu theo dõi', href: `/projects/${id}/planning`, action: 'Lập mốc' })
 

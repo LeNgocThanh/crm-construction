@@ -68,6 +68,13 @@ function buildDiarySubTabs(base: string): TabDef[] {
   ]
 }
 
+function buildPlanningSubTabs(base: string): TabDef[] {
+  return [
+    { key: 'milestones', label: 'Tiến độ', href: `${base}/planning`, match: (p) => p === `${base}/planning` },
+    { key: 'resources', label: 'Vật tư & nhân công', href: `${base}/planning/resources`, match: (p) => p.startsWith(`${base}/planning/resources`) },
+  ]
+}
+
 function clampPercent(v: number | null | undefined) {
   const n = Number(v)
   if (!Number.isFinite(n)) return null
@@ -150,6 +157,7 @@ export default function ProjectShell({ projectId, children }: { projectId: strin
   const base = `/projects/${projectId}`
   const tabs = buildTabs(base)
   const inDiary = pathname === `${base}/diary` || pathname.startsWith(`${base}/diary/`)
+  const inPlanning = pathname === `${base}/planning` || pathname.startsWith(`${base}/planning/`)
   const inInvestor = pathname.startsWith(`${base}/investor`)
 
   const planned = clampPercent(project?.progress_planned_percent)
@@ -260,9 +268,9 @@ export default function ProjectShell({ projectId, children }: { projectId: strin
           )}
         </div>
 
-        {inDiary && (
+        {(inDiary || inPlanning) && (
           <div style={{ display: 'flex', gap: 4, marginTop: -6, marginBottom: 12 }}>
-            {buildDiarySubTabs(base).map((t) => {
+            {(inDiary ? buildDiarySubTabs(base) : buildPlanningSubTabs(base)).map((t) => {
               const active = t.match(pathname)
               return (
                 <Link

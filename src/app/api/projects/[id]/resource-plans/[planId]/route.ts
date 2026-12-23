@@ -125,7 +125,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     },
   })
   if (!existing || existing.project_id !== params.id) {
-    return NextResponse.json({ error: 'Khong tim thay ke hoach' }, { status: 404 })
+    return NextResponse.json({ error: 'Không tìm thấy kế hoạch' }, { status: 404 })
   }
 
   const milestoneIdPatch = body?.milestone_id !== undefined
@@ -136,7 +136,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       where: { id: milestoneIdPatch, project_id: params.id, is_active: true },
       select: { id: true },
     })
-    if (!m) return NextResponse.json({ error: 'Tien do khong hop le cho du an nay' }, { status: 400 })
+    if (!m) return NextResponse.json({ error: 'Mốc tiến độ không thuộc dự án này' }, { status: 400 })
   }
   const subcontractorIdPatch = body?.subcontractor_id !== undefined
     ? (body?.subcontractor_id ? String(body.subcontractor_id).trim() : null)
@@ -168,19 +168,19 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const directEditGuard = getProjectPlanDirectEditGuard(selectedPlan, axis)
   if (!directEditGuard.can_edit && changingManagedFields) {
     return NextResponse.json({
-      error: `Ke hoach nay khong duoc sua truc tiep. ${directEditGuard.reasons.join(' | ')}`,
+      error: `Không sửa trực tiếp được kế hoạch này: ${directEditGuard.reasons.join('; ')}`,
     }, { status: 409 })
   }
 
   if ((nextStart && !nextEnd) || (!nextStart && nextEnd)) {
-    return NextResponse.json({ error: 'Can nhap du ngay bat dau va ngay ket thuc' }, { status: 400 })
+    return NextResponse.json({ error: 'Cần nhập đủ ngày bắt đầu và ngày kết thúc' }, { status: 400 })
   }
   if (nextStart && nextEnd && nextStart.getTime() > nextEnd.getTime()) {
-    return NextResponse.json({ error: 'Khoang thoi gian ke hoach khong hop le (tu ngay > den ngay)' }, { status: 400 })
+    return NextResponse.json({ error: 'Ngày bắt đầu đang sau ngày kết thúc' }, { status: 400 })
   }
   if (['approved', 'locked'].includes(nextStatus)) {
     if (!nextStart || !nextEnd) {
-      return NextResponse.json({ error: 'Ke hoach approved/locked bat buoc co thoi gian' }, { status: 400 })
+      return NextResponse.json({ error: 'Kế hoạch đã duyệt hoặc đã khóa bắt buộc có thời gian' }, { status: 400 })
     }
     const overlapPlans = await db.projectResourcePlan.findMany({
       where: {
@@ -195,7 +195,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       if (!row.planned_start_date || !row.planned_end_date) continue
       if (isOverlap(nextStart, nextEnd, row.planned_start_date, row.planned_end_date)) {
         return NextResponse.json({
-          error: `Trung khoang thoi gian voi ke hoach da duyet/khoa: ${row.plan_name}`,
+          error: `Trùng thời gian với kế hoạch đã duyệt/đã khóa: ${row.plan_name}`,
         }, { status: 409 })
       }
     }
@@ -229,12 +229,12 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     const changingStatus = body?.status !== undefined
     if (changingTime || changingMilestone) {
       return NextResponse.json({
-        error: 'Ke hoach da co phat sinh thuc te, khong duoc doi moc thoi gian/tien do. Tao revision moi.',
+        error: 'Kế hoạch đã phát sinh thực tế, không đổi được thời gian hay mốc tiến độ. Hãy tạo kế hoạch bổ sung.',
       }, { status: 409 })
     }
     if (executionState === 'started' && (changingName || changingStage || changingTargetStage || changingStatus)) {
       return NextResponse.json({
-        error: 'Ke hoach da bat dau thuc hien, khong duoc doi ten/giai doan/trang thai. Tao revision moi neu can dieu chinh lon.',
+        error: 'Kế hoạch đã phát sinh thực tế, không đổi được tên, giai đoạn hay trạng thái. Hãy tạo kế hoạch bổ sung.',
       }, { status: 409 })
     }
   }
@@ -261,7 +261,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   await createProjectTimelineEvent({
     project_id: params.id,
     event_key: 'resource_plan_updated',
-    title: 'Cap nhat ke hoach vat tu/nhan cong',
+    title: 'Cập nhật kế hoạch vật tư/nhân công',
     description: updated.plan_name,
     source_ref_type: 'project_resource_plan',
     source_ref_id: updated.id,
@@ -276,7 +276,7 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string;
   if (auth.error) return auth.error
   const session: any = auth.ctx!.session
   const existed = await db.projectResourcePlan.findUnique({ where: { id: params.planId } })
-  if (!existed) return NextResponse.json({ error: 'Khong tim thay ke hoach' }, { status: 404 })
+  if (!existed) return NextResponse.json({ error: 'Không tìm thấy kế hoạch' }, { status: 404 })
   const hasActualLinks = await db.inventoryTransaction.count({
     where: {
       reference_id: params.planId,
@@ -298,14 +298,14 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string;
   })
   if (executionState !== 'not_started') {
     return NextResponse.json({
-      error: 'Ke hoach da co phat sinh thuc te, khong the xoa. Vui long tao revision moi.',
+      error: 'Kế hoạch đã phát sinh thực tế nên không xóa được.',
     }, { status: 409 })
   }
   await db.projectResourcePlan.update({ where: { id: params.planId }, data: { is_active: false } })
   await createProjectTimelineEvent({
     project_id: params.id,
     event_key: 'resource_plan_deleted',
-    title: 'Xoa ke hoach vat tu/nhan cong',
+    title: 'Xóa kế hoạch vật tư/nhân công',
     description: existed.plan_name,
     source_ref_type: 'project_resource_plan',
     source_ref_id: existed.id,

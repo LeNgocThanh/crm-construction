@@ -28,10 +28,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       where: { id: definitionId, is_active: true },
       select: { id: true, definition_key: true, definition_name: true, default_status_key: true },
     })
-    if (!definition) return NextResponse.json({ error: 'Moc goc khong hop le' }, { status: 400 })
+    if (!definition) return NextResponse.json({ error: 'Mốc gốc không hợp lệ' }, { status: 400 })
   }
   const milestoneName = String(body?.milestone_name || definition?.definition_name || '').trim()
-  if (!milestoneName) return NextResponse.json({ error: 'Thieu milestone_name' }, { status: 400 })
+  if (!milestoneName) return NextResponse.json({ error: 'Thiếu tên mốc tiến độ' }, { status: 400 })
   const created = await db.projectMilestone.create({
     data: {
       project_id: params.id,
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   await createProjectTimelineEvent({
     project_id: params.id,
     event_key: 'milestone_created',
-    title: 'Tao moc du an',
+    title: 'Tạo mốc tiến độ',
     description: `${created.milestone_name}`,
     source_ref_type: 'project_milestone',
     source_ref_id: created.id,

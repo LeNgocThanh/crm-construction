@@ -102,7 +102,7 @@ export function deriveProjectExecutionAxis(input: {
   const resourceItems = Array.isArray(input.resourceItems) ? input.resourceItems : []
   const activeMilestone = deriveActiveMilestone(milestones)
   const planKindsById = derivePlanKindsById(resourcePlans, resourceItems)
-  const plansWithKinds = resourcePlans.map((row) => ({
+  const plansWithKinds: AnyRow[] = resourcePlans.map((row) => ({
     ...row,
     plan_kinds: planKindsById[String(row?.id || '')] || [],
   }))
@@ -118,12 +118,12 @@ export function deriveProjectExecutionAxis(input: {
   })
   const warnings: string[] = []
   const projectStatus = String(input.projectStatus || '')
-  if (projectStatus === 'in_progress' && !activeMilestone) warnings.push('Du an dang thi cong nhung chua co moc active')
+  if (projectStatus === 'in_progress' && !activeMilestone) warnings.push('Dự án đang thi công nhưng chưa có mốc tiến độ đang thực hiện')
   if (projectStatus === 'in_progress' && resourceItems.some((x) => String(x?.resource_kind || '') === 'material') && !activeMaterialPlan) {
-    warnings.push('Chua xac dinh duoc ke hoach vat tu dang van hanh')
+    warnings.push('Chưa đặt kế hoạch vật tư đang vận hành')
   }
   if (projectStatus === 'in_progress' && resourceItems.some((x) => String(x?.resource_kind || '') === 'labor') && !activeLaborPlan) {
-    warnings.push('Chua xac dinh duoc ke hoach nhan cong dang van hanh')
+    warnings.push('Chưa đặt kế hoạch nhân công đang vận hành')
   }
 
   return {
@@ -139,7 +139,7 @@ export function deriveProjectExecutionAxis(input: {
 }
 
 export function getProjectPlanDirectEditGuard(plan: AnyRow | null | undefined, axis: AnyRow | null | undefined) {
-  if (!plan) return { can_edit: false, reasons: ['Chua chon ke hoach'] }
+  if (!plan) return { can_edit: false, reasons: ['Chưa chọn kế hoạch'] }
   const reasons: string[] = []
   const executionState = String(plan?.execution_state || '')
   const status = String(plan?.status || '')
@@ -149,16 +149,16 @@ export function getProjectPlanDirectEditGuard(plan: AnyRow | null | undefined, a
   const activeLaborPlanId = String(axis?.active_labor_plan?.id || '')
 
   if (status === 'locked' || executionState === 'locked') {
-    reasons.push('Ke hoach da khoa')
+    reasons.push('kế hoạch đã khóa')
   }
   if (executionState === 'started') {
-    reasons.push('Ke hoach da co phat sinh thuc te')
+    reasons.push('kế hoạch đã phát sinh thực tế')
   }
   if (kinds.includes('material') && planRole !== 'backup' && activeMaterialPlanId && activeMaterialPlanId !== String(plan?.id || '') && ['approved', 'locked', 'active'].includes(status)) {
-    reasons.push('Ke hoach vat tu nay khong phai ban dang van hanh')
+    reasons.push('kế hoạch vật tư này không phải bản đang vận hành')
   }
   if (kinds.includes('labor') && planRole !== 'backup' && activeLaborPlanId && activeLaborPlanId !== String(plan?.id || '') && ['approved', 'locked', 'active'].includes(status)) {
-    reasons.push('Ke hoach nhan cong nay khong phai ban dang van hanh')
+    reasons.push('kế hoạch nhân công này không phải bản đang vận hành')
   }
 
   return {

@@ -10,7 +10,7 @@ function normalizeKinds(items: Array<{ resource_kind?: string | null }>) {
 
 export async function POST(req: NextRequest, { params }: { params: { id: string; planId: string } }) {
   const auth = await requirePermission(PERMISSIONS.projectsWrite)
-  if (auth.error || !auth.ctx) return auth.error
+  if (auth.error || !auth.ctx) return auth.error ?? NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const body = await req.json().catch(() => ({}))
   const action = String(body?.action || '').trim()
   const resourceKindRaw = body?.resource_kind != null ? String(body.resource_kind).trim() : ''
@@ -24,7 +24,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
     },
   })
   if (!plan || plan.project_id !== params.id) {
-    return NextResponse.json({ error: 'Khong tim thay ke hoach' }, { status: 404 })
+    return NextResponse.json({ error: 'Không tìm thấy kế hoạch' }, { status: 404 })
   }
 
   const kinds = normalizeKinds(plan.items || [])
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
   if (action === 'set_role') {
     const oldPlanRole = String((plan as any).plan_role || 'primary')
     if (!['primary', 'backup', 'supplement'].includes(planRoleRaw)) {
-      return NextResponse.json({ error: 'Vai tro ke hoach khong hop le' }, { status: 400 })
+      return NextResponse.json({ error: 'Vai trò kế hoạch không hợp lệ' }, { status: 400 })
     }
     const updated = await db.projectResourcePlan.update({
       where: { id: plan.id },
@@ -43,7 +43,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
     await createProjectTimelineEvent({
       project_id: params.id,
       event_key: 'resource_plan_role_updated',
-      title: 'Cap nhat vai tro ke hoach',
+      title: 'Cập nhật vai trò kế hoạch',
       description: `${updated.plan_name}: ${oldPlanRole} -> ${planRoleRaw}`,
       source_ref_type: 'project_resource_plan',
       source_ref_id: updated.id,
@@ -56,13 +56,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
 
   if (action === 'activate') {
     if (!['material', 'labor'].includes(resourceKind)) {
-      return NextResponse.json({ error: 'Can xac dinh loai ke hoach vat tu hoac nhan cong' }, { status: 400 })
+      return NextResponse.json({ error: 'Cần chọn loại kế hoạch: vật tư hoặc nhân công' }, { status: 400 })
     }
     if (!kinds.includes(resourceKind)) {
-      return NextResponse.json({ error: 'Ke hoach nay khong co noi dung phu hop voi loai dang kich hoat' }, { status: 400 })
+      return NextResponse.json({ error: 'Kế hoạch này chưa có hạng mục thuộc loại đang chọn' }, { status: 400 })
     }
     if (!['approved', 'locked'].includes(String(plan.status || ''))) {
-      return NextResponse.json({ error: 'Chi kich hoat ke hoach da duyet/da khoa hoac da co phat sinh thuc te' }, { status: 400 })
+      return NextResponse.json({ error: 'Chỉ đặt làm đang vận hành được với kế hoạch đã duyệt hoặc đã khóa' }, { status: 400 })
     }
     const project = await db.constructionProject.findUnique({
       where: { id: params.id },
@@ -115,5 +115,5 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
     })
   }
 
-  return NextResponse.json({ error: 'Action khong hop le' }, { status: 400 })
+  return NextResponse.json({ error: 'Thao tác không hợp lệ' }, { status: 400 })
 }

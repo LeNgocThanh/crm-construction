@@ -12,7 +12,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const existing = await db.projectMilestone.findFirst({
     where: { id: params.milestoneId, project_id: params.id },
   })
-  if (!existing) return NextResponse.json({ error: 'Khong tim thay milestone' }, { status: 404 })
+  if (!existing) return NextResponse.json({ error: 'Không tìm thấy mốc tiến độ' }, { status: 404 })
   const body = await req.json().catch(() => ({}))
   const nextStatus = body?.status_key !== undefined ? String(body.status_key || existing.status_key) : existing.status_key
   const patch: any = {}
@@ -43,7 +43,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   await createProjectTimelineEvent({
     project_id: params.id,
     event_key: 'milestone_updated',
-    title: 'Cap nhat moc du an',
+    title: 'Cập nhật mốc tiến độ',
     description: `${updated.milestone_name}`,
     source_ref_type: 'project_milestone',
     source_ref_id: updated.id,
@@ -62,7 +62,7 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string;
     where: { id: params.milestoneId, project_id: params.id },
     select: { id: true },
   })
-  if (!existing) return NextResponse.json({ error: 'Khong tim thay milestone' }, { status: 404 })
+  if (!existing) return NextResponse.json({ error: 'Không tìm thấy mốc tiến độ' }, { status: 404 })
   await db.projectMilestone.update({
     where: { id: params.milestoneId },
     data: { is_active: false },
@@ -70,7 +70,7 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string;
   await createProjectTimelineEvent({
     project_id: params.id,
     event_key: 'milestone_deleted',
-    title: 'Xoa moc du an',
+    title: 'Xóa mốc tiến độ',
     description: `${params.milestoneId}`,
     source_ref_type: 'project_milestone',
     source_ref_id: params.milestoneId,

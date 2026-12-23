@@ -70,18 +70,18 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const auth = await requirePermission(PERMISSIONS.projectsWrite)
-  if (auth.error || !auth.ctx) return auth.error
+  if (auth.error || !auth.ctx) return auth.error ?? NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const body = await req.json().catch(() => ({}))
   const planName = String(body?.plan_name || '').trim()
-  if (!planName) return NextResponse.json({ error: 'Thieu ten ke hoach' }, { status: 400 })
+  if (!planName) return NextResponse.json({ error: 'Thiếu tên kế hoạch' }, { status: 400 })
   const planStatus = body?.status ? String(body.status) : 'draft'
   const startDate = body?.planned_start_date ? new Date(body.planned_start_date) : null
   const endDate = body?.planned_end_date ? new Date(body.planned_end_date) : null
   if ((startDate && !endDate) || (!startDate && endDate)) {
-    return NextResponse.json({ error: 'Can nhap du ngay bat dau va ngay ket thuc' }, { status: 400 })
+    return NextResponse.json({ error: 'Cần nhập đủ ngày bắt đầu và ngày kết thúc' }, { status: 400 })
   }
   if (startDate && endDate && startDate.getTime() > endDate.getTime()) {
-    return NextResponse.json({ error: 'Khoang thoi gian ke hoach khong hop le (tu ngay > den ngay)' }, { status: 400 })
+    return NextResponse.json({ error: 'Ngày bắt đầu đang sau ngày kết thúc' }, { status: 400 })
   }
   const milestoneIdRaw = body?.milestone_id != null ? String(body.milestone_id).trim() : ''
   if (milestoneIdRaw) {
@@ -89,11 +89,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       where: { id: milestoneIdRaw, project_id: params.id, is_active: true },
       select: { id: true },
     })
-    if (!m) return NextResponse.json({ error: 'Tien do khong hop le cho du an nay' }, { status: 400 })
+    if (!m) return NextResponse.json({ error: 'Mốc tiến độ không thuộc dự án này' }, { status: 400 })
   }
   if (['approved', 'locked'].includes(planStatus)) {
     if (!startDate || !endDate) {
-      return NextResponse.json({ error: 'Ke hoach approved/locked bat buoc co thoi gian' }, { status: 400 })
+      return NextResponse.json({ error: 'Kế hoạch đã duyệt hoặc đã khóa bắt buộc có thời gian' }, { status: 400 })
     }
     const existing = await db.projectResourcePlan.findMany({
       where: {
@@ -112,7 +112,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       if (!row.planned_start_date || !row.planned_end_date) continue
       if (isOverlap(startDate, endDate, row.planned_start_date, row.planned_end_date)) {
         return NextResponse.json({
-          error: `Trung khoang thoi gian voi ke hoach da duyet/khoa: ${row.plan_name}`,
+          error: `Trùng thời gian với kế hoạch đã duyệt/đã khóa: ${row.plan_name}`,
         }, { status: 409 })
       }
     }
@@ -144,7 +144,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   await createProjectTimelineEvent({
     project_id: params.id,
     event_key: 'resource_plan_created',
-    title: 'Tao ke hoach vat tu/nhan cong',
+    title: 'Tạo kế hoạch vật tư/nhân công',
     description: created.plan_name,
     source_ref_type: 'project_resource_plan',
     source_ref_id: created.id,

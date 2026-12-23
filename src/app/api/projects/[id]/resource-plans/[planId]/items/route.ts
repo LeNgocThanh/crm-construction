@@ -40,28 +40,28 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
     select: { id: true, project_id: true, status: true },
   })
   if (!plan || plan.project_id !== params.id) {
-    return NextResponse.json({ error: 'Khong tim thay ke hoach' }, { status: 404 })
+    return NextResponse.json({ error: 'Không tìm thấy kế hoạch' }, { status: 404 })
   }
   if (String(plan.status || '') === 'locked') {
-    return NextResponse.json({ error: 'Ke hoach da khoa, khong the them item. Tao revision moi.' }, { status: 409 })
+    return NextResponse.json({ error: 'Kế hoạch đã khóa, không thêm hạng mục được.' }, { status: 409 })
   }
   const itemName = String(body?.item_name || '').trim()
-  if (!itemName) return NextResponse.json({ error: 'Thieu ten hang muc' }, { status: 400 })
+  if (!itemName) return NextResponse.json({ error: 'Thiếu tên hạng mục' }, { status: 400 })
 
   const quantity = body?.quantity != null && body?.quantity !== '' ? Number(body.quantity) : null
   if (quantity != null && (!Number.isFinite(quantity) || quantity < 0)) {
-    return NextResponse.json({ error: 'So luong phai >= 0' }, { status: 400 })
+    return NextResponse.json({ error: 'Số lượng không được âm' }, { status: 400 })
   }
   const unitCost = toBigIntOrNull(body?.unit_cost)
   if (unitCost != null && Number(unitCost) < 0) {
-    return NextResponse.json({ error: 'Don gia phai >= 0' }, { status: 400 })
+    return NextResponse.json({ error: 'Đơn giá không được âm' }, { status: 400 })
   }
   const estimatedCost =
     body?.estimated_cost != null && body?.estimated_cost !== ''
       ? toBigIntOrNull(body.estimated_cost)
       : (quantity != null && unitCost != null ? BigInt(Math.round(Number(unitCost) * quantity)) : null)
   if (estimatedCost != null && Number(estimatedCost) < 0) {
-    return NextResponse.json({ error: 'Tong du kien phai >= 0' }, { status: 400 })
+    return NextResponse.json({ error: 'Thành tiền không được âm' }, { status: 400 })
   }
 
   const created = await db.projectResourcePlanItem.create({
@@ -91,7 +91,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
   await createProjectTimelineEvent({
     project_id: params.id,
     event_key: 'resource_item_created',
-    title: 'Them hang muc vat tu/nhan cong',
+    title: 'Thêm hạng mục vật tư/nhân công',
     description: `${created.item_name} (${created.resource_kind})`,
     source_ref_type: 'project_resource_plan_item',
     source_ref_id: created.id,

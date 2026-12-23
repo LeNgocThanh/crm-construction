@@ -39,7 +39,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     },
   })
   if (!existed || existed.project_id !== params.id) {
-    return NextResponse.json({ error: 'Khong tim thay hang muc' }, { status: 404 })
+    return NextResponse.json({ error: 'Không tìm thấy hạng mục' }, { status: 404 })
   }
   const plan = await db.projectResourcePlan.findUnique({
     where: { id: existed.plan_id },
@@ -68,19 +68,19 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     labor_payment_count: planLaborPaymentCount,
   })
   if (executionState === 'locked') {
-    return NextResponse.json({ error: 'Ke hoach da khoa, khong the sua item. Tao revision moi.' }, { status: 409 })
+    return NextResponse.json({ error: 'Kế hoạch đã khóa, không sửa hạng mục được.' }, { status: 409 })
   }
 
   const quantity = body?.quantity !== undefined
     ? (body?.quantity == null || body?.quantity === '' ? null : Number(body.quantity))
     : undefined
   if (quantity !== undefined && quantity != null && (!Number.isFinite(quantity) || quantity < 0)) {
-    return NextResponse.json({ error: 'So luong phai >= 0' }, { status: 400 })
+    return NextResponse.json({ error: 'Số lượng không được âm' }, { status: 400 })
   }
   if (quantity !== undefined && quantity != null && hasActualFlow) {
     const consumed = Number(existed.actual_issued_qty || 0) - Number(existed.actual_returned_qty || 0)
     if (quantity < Math.max(0, consumed)) {
-      return NextResponse.json({ error: 'Khong duoc giam so luong nho hon so luong da xuat thuc te' }, { status: 409 })
+      return NextResponse.json({ error: 'Không giảm số lượng xuống dưới số đã xuất thực tế' }, { status: 409 })
     }
   }
   if (executionState === 'started') {
@@ -88,16 +88,16 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     const changingItemKey = body?.item_key !== undefined
     const changingLaborTrade = body?.labor_trade_id !== undefined
     if ((changingKind || changingItemKey || changingLaborTrade) && hasActualFlow) {
-      return NextResponse.json({ error: 'Item da bat dau thuc hien, khong duoc doi loai/mat tu/loai tho cho item da phat sinh.' }, { status: 409 })
+      return NextResponse.json({ error: 'Hạng mục đã phát sinh thực tế, không đổi được loại, vật tư hay loại thợ.' }, { status: 409 })
     }
   }
   const unitCost = toBigIntOrUndefined(body?.unit_cost)
   if (unitCost != null && unitCost !== undefined && Number(unitCost) < 0) {
-    return NextResponse.json({ error: 'Don gia phai >= 0' }, { status: 400 })
+    return NextResponse.json({ error: 'Đơn giá không được âm' }, { status: 400 })
   }
   const estimatedCost = toBigIntOrUndefined(body?.estimated_cost)
   if (estimatedCost != null && estimatedCost !== undefined && Number(estimatedCost) < 0) {
-    return NextResponse.json({ error: 'Tong du kien phai >= 0' }, { status: 400 })
+    return NextResponse.json({ error: 'Thành tiền không được âm' }, { status: 400 })
   }
 
   const updated = await db.projectResourcePlanItem.update({
@@ -131,7 +131,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   await createProjectTimelineEvent({
     project_id: params.id,
     event_key: 'resource_item_updated',
-    title: 'Cap nhat hang muc vat tu/nhan cong',
+    title: 'Cập nhật hạng mục vật tư/nhân công',
     description: `${updated.item_name} (${updated.resource_kind})`,
     source_ref_type: 'project_resource_plan_item',
     source_ref_id: updated.id,
@@ -145,7 +145,7 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string;
   if (auth.error) return auth.error
   const session: any = auth.ctx!.session
   const existed = await db.projectResourcePlanItem.findUnique({ where: { id: params.itemId } })
-  if (!existed) return NextResponse.json({ error: 'Khong tim thay hang muc' }, { status: 404 })
+  if (!existed) return NextResponse.json({ error: 'Không tìm thấy hạng mục' }, { status: 404 })
   const plan = await db.projectResourcePlan.findUnique({
     where: { id: existed.plan_id },
     select: { status: true, milestone_id: true },
@@ -172,16 +172,16 @@ export async function DELETE(_: NextRequest, { params }: { params: { id: string;
     labor_payment_count: planLaborPaymentCount,
   })
   if (executionState === 'locked') {
-    return NextResponse.json({ error: 'Ke hoach da khoa, khong the xoa item. Tao revision moi.' }, { status: 409 })
+    return NextResponse.json({ error: 'Kế hoạch đã khóa, không xóa hạng mục được.' }, { status: 409 })
   }
   if (executionState === 'started' || (Number(existed.actual_issued_qty || 0) > 0) || (Number(existed.actual_received_qty || 0) > 0) || (Number(existed.actual_returned_qty || 0) > 0)) {
-    return NextResponse.json({ error: 'Hang muc da co phat sinh thuc te, khong the xoa' }, { status: 409 })
+    return NextResponse.json({ error: 'Hạng mục đã phát sinh thực tế nên không xóa được' }, { status: 409 })
   }
   await db.projectResourcePlanItem.update({ where: { id: params.itemId }, data: { is_active: false } })
   await createProjectTimelineEvent({
     project_id: params.id,
     event_key: 'resource_item_deleted',
-    title: 'Xoa hang muc vat tu/nhan cong',
+    title: 'Xóa hạng mục vật tư/nhân công',
     description: `${existed.item_name} (${existed.resource_kind})`,
     source_ref_type: 'project_resource_plan_item',
     source_ref_id: existed.id,
